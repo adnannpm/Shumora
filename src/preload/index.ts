@@ -1,4 +1,20 @@
 import { contextBridge, ipcRenderer } from 'electron'
+import type { WindowControlsAPI } from '../shared/window-controls'
+
+if (process.platform === 'linux') {
+  const controls: WindowControlsAPI = {
+    minimize: () => ipcRenderer.invoke('window:minimize'),
+    toggleMaximize: () => ipcRenderer.invoke('window:toggle-maximize'),
+    close: () => ipcRenderer.invoke('window:close'),
+    isMaximized: () => ipcRenderer.invoke('window:is-maximized'),
+    onMaximizedChange: callback => {
+      const listener = (_event: Electron.IpcRendererEvent, maximized: boolean) => callback(maximized)
+      ipcRenderer.on('window:maximized', listener)
+      return () => ipcRenderer.removeListener('window:maximized', listener)
+    }
+  }
+  contextBridge.exposeInMainWorld('shumoraWindow', controls)
+}
 import type { TerminalAgent, TerminalAgentAPI } from '../shared/terminal-agent'
 const terminalAgent: TerminalAgentAPI = {
   status: () => ipcRenderer.invoke('terminal-agent:status'),
