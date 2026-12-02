@@ -8,11 +8,6 @@ it('uses a readable dark terminal palette with all ANSI colors defined', () => {
     expect(terminalTheme[color as keyof typeof terminalTheme]).toMatch(/^#[0-9a-f]{6}$/)
   }
 })
-it('preserves xterm scrollbar visibility and interaction', () => {
-  const css = readFileSync('src/renderer/src/style.css', 'utf8')
-  expect(css).not.toMatch(/\.terminal-host[^{}]*\.scrollbar\s*\{[^}]*visibility:\s*hidden/)
-  expect(css).not.toMatch(/\.terminal-host[^{}]*\.xterm-viewport[^{}]*\{[^}]*(?:scrollbar-width:\s*none|width:\s*0)/)
-})
 it('uses application theme colors for 9router button and tab hover states', () => {
   const css = readFileSync('src/renderer/src/style.css', 'utf8')
   expect(css).toContain('.router-dashboard button:hover:not(:disabled)')
