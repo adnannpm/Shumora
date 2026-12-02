@@ -33,7 +33,7 @@
   --selected-text: #b5cdff;
 }
 * { box-sizing: border-box; }
-/* Shared app chrome; xterm renders its own scrollbar. */
+/* Shared app chrome; terminal panes render their own scrollbar. */
 :root { --scroll-thumb: color-mix(in srgb, var(--muted) 45%, transparent); --scroll-thumb-hover: color-mix(in srgb, var(--muted) 70%, transparent); }
 *::-webkit-scrollbar { width: 10px; height: 10px; }
 *::-webkit-scrollbar-track, *::-webkit-scrollbar-corner { background: transparent; }
@@ -654,19 +654,25 @@ h1 { margin: 0; font-size: 16px; font-weight: 650; letter-spacing: -.3px; }
 .folder-button:hover { border-color: #9ba9bc; }
 .folder-button span:nth-child(2) { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-family: "Cascadia Code", Consolas, monospace; }
 .workspace-folder { max-width: 320px; margin-right: auto; }
-.layout-switch { display: flex; align-items: center; flex-shrink: 0; gap: 2px; padding: 3px; background: color-mix(in srgb, var(--sidebar) 65%, var(--surface)); border: 1px solid color-mix(in srgb, var(--line) 65%, transparent); border-radius: 10px; }
+.layout-switch, .window-controls { display: flex; align-items: center; flex-shrink: 0; gap: 2px; padding: 3px; background: color-mix(in srgb, var(--sidebar) 65%, var(--surface)); border: 1px solid color-mix(in srgb, var(--line) 65%, transparent); border-radius: 10px; }
 .layout-icon-button { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 30px; padding: 0; border: 0; border-radius: 7px; background: transparent; color: var(--muted); cursor: pointer; transition: background-color 160ms ease, color 160ms ease, box-shadow 160ms ease; }
 .layout-icon-button:hover:not(:disabled) { background: var(--selected); color: var(--selected-text); }
 .layout-icon-button:active:not(:disabled) { background: color-mix(in srgb, var(--accent) 14%, var(--surface)); color: var(--accent); }
 .layout-icon-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .layout-icon-button:disabled { opacity: .35; cursor: not-allowed; }
 .layout-switch-divider { width: 1px; height: 16px; margin-inline: 3px; background: color-mix(in srgb, var(--line) 65%, transparent); }
+.custom-window-chrome { --window-controls-space: 128px; }
+.custom-window-chrome .toolbar { position: relative; padding-inline-end: var(--window-controls-space); }
+/* Keep the native drag hitbox out of the window buttons' screen space. */
+.custom-window-chrome .toolbar::before { content: ''; position: absolute; inset: 0 var(--window-controls-space) 0 0; pointer-events: none; app-region: drag; }
+.custom-window-chrome .toolbar > :not(h1), .window-controls { app-region: no-drag; }
+.window-controls { position: absolute; top: 30px; right: 10px; z-index: 4; transform: translateY(-50%); }
+.window-close-button:hover:not(:disabled) { --close-color: light-dark(#a1202d, #ffadb6); background: color-mix(in srgb, var(--close-color) 14%, transparent); color: var(--close-color); }
 .tab-workspace { position: relative; flex: 1; min-height: 0; min-width: 0; overflow: hidden; background: #10151e; }
 .tab-group-bar { display: flex; align-items: center; min-width: 0; overflow: hidden; background: var(--sidebar); border-bottom: 1px solid var(--line); }
 .tab-group-bar.active-group { border-bottom-color: #6385cc; }
-.session-launcher { display: flex; flex-shrink: 0; align-items: center; border: 1px solid var(--line); border-radius: 5px; margin: 0 4px; }
-.session-launcher > button { border-radius: 4px 0 0 4px; }
-.session-launcher > button + button { min-width: 22px; padding-inline: 4px; border-left: 1px solid var(--line); border-radius: 0 4px 4px 0; }
+.session-launcher { display: flex; flex-shrink: 0; align-items: center; gap: 2px; margin: 0 4px; }
+.session-launcher > button[aria-expanded="true"] { background: var(--selected); color: var(--selected-text); }
 .session-tablist { display: flex; flex: 1; align-items: stretch; min-width: 0; overflow: hidden; }
 .session-tab { position: relative; display: flex; align-items: stretch; flex: 1 1 0; min-width: 0; overflow: hidden; container-type: inline-size; border-right: 1px solid var(--line); color: var(--muted); }
 .session-tab { touch-action: pan-y; user-select: none; transition: transform 140ms ease; }
@@ -711,10 +717,7 @@ h1 { margin: 0; font-size: 16px; font-weight: 650; letter-spacing: -.3px; }
 .status-dot.running { background: #258249; }
 .status-dot.error { background: #b42332; }
 .terminal-host { flex: 1; min-height: 0; min-width: 0; overflow: hidden; padding: 0; background: #10151e; }
-/* FitAddon subtracts xterm padding, not parent padding. Keep the host unpadded
-   so the reported PTY rows always fit inside the visible content box. */
-.terminal-host .xterm { height: 100%; padding: 0; }
-/* Preserve xterm's built-in scrollbar visibility and pointer/wheel handling. */
+.terminal-host .ghostty-surface { width: 100%; height: 100%; outline: none; }
 .group-separator { background: transparent; touch-action: none; z-index: 2; }
 .group-separator::before { content: ''; position: absolute; border-radius: 999px; background: color-mix(in srgb, var(--line) 55%, transparent); transition: background-color 180ms ease, box-shadow 180ms ease; pointer-events: none; }
 .separator-right { cursor: col-resize; }
