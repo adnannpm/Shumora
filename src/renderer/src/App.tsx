@@ -1,8 +1,10 @@
 import { useLanguage } from './Language'
 import { lazy, Suspense, useEffect, useReducer, useRef, useState, type CSSProperties } from 'react'
-import { Button, Dialog, Portal } from '@chakra-ui/react'
+import { Button, Dialog, Menu, Portal } from '@chakra-ui/react'
 import type { Session } from '../../shared/types'
+import { TERMINAL_AGENTS, TERMINAL_AGENT_LABELS, type TerminalAgent, type TerminalAgentState } from '../../shared/terminal-agent'
 import { TerminalPane } from './TerminalPane'
+import { WindowControls } from './WindowControls'
 import { GitReviewButton } from './GitReview'
 import { Sidebar, type Page } from './Sidebar'
 import { PageBoundary } from './PageBoundary'
@@ -18,7 +20,7 @@ const RouterDashboard = lazy(() => import('./RouterDashboard').then(module => ({
 import type { RouterPlugin } from '../../shared/plugins'
 import { initialLayout, layoutReducer, layoutRects, type Layout } from './layout'
 
-export default function App() {
+export default function App({ tauriPreview = false }: { tauriPreview?: boolean } = {}) {
   const { t } = useLanguage()
   const [sessions, setSessions] = useState<Session[]>([])
   const [unread, setUnread] = useState<string[]>([])
@@ -64,6 +66,26 @@ export default function App() {
   const [closeTarget, setCloseTarget] = useState<Session | null>(null)
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null)
   const [tabMenu, setTabMenu] = useState<{ id: string; group: number; x: number; y: number } | null>(null)
+  const [launcherGroup, setLauncherGroup] = useState<number | null>(null)
+  const [launcherStatus, setLauncherStatus] = useState<TerminalAgentState | null>(null)
+  useEffect(() => {
+    if (launcherGroup === null && launcherStatus !== null) return
+    let alive = true
+    void window.terminalAgent
+      ?.status()
+      .then(status => {
+        if (alive) setLauncherStatus(status)
+      })
+      .catch(e => {
+        if (alive) setError(String(e))
+      })
+    return () => {
+      alive = false
+    }
+  }, [launcherGroup])
+  useEffect(() => {
+    setLauncherGroup(null)
+  }, [page, layout.tree])
   const tabMenuElement = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!tabMenu) return
@@ -187,25 +209,53 @@ export default function App() {
     return () => { disposed = true; unsubscribe() }
   }, [])
   const activeSession = sessions.find(s => s.id === layout.groups[layout.focused]?.active)
+  function groupActiveSession(group: number) {
+    return sessions.find(s => s.id === layout.groups[group]?.active)
+  }
   function groupFolder(group: number) {
-    return sessions.find(s => s.id === layout.groups[group]?.active)?.cwd || folder
+    return groupActiveSession(group)?.cwd || folder
   }
   function requestSession(group = layout.focused, orientation?: Layout['orientation'], chooseFolder = false) {
-    void add(group, orientation, chooseFolder)
+    void createSession({ group, orientation, chooseFolder })
   }
-  async function add(group = layout.focused, orientation?: Layout['orientation'], chooseFolder = false, selectedFolder?: string, reportToModal = false) {
+  interface CreateSessionOptions {
+    group?: number
+    orientation?: Layout['orientation']
+    chooseFolder?: boolean
+    selectedFolder?: string
+    reportToModal?: boolean
+    agent?: TerminalAgent
+  }
+  async function createSession({
+    group = layout.focused,
+    orientation,
+    chooseFolder = false,
+    selectedFolder,
+    reportToModal = false,
+    agent
+  }: CreateSessionOptions = {}) {
     if (busy) return
-    setBusy(true); setError('')
+    setBusy(true)
+    setError('')
     try {
       const cwd = selectedFolder ?? (chooseFolder ? await window.workspace.chooseFolder(groupFolder(group)) : groupFolder(group))
       if (cwd === null) return
       setCreatingGroup(group)
-      const session = await window.workspace.create(cwd)
-      if (session.status === 'error') throw new Error(session.error || 'Could not start the Pi session')
-      setSessions(list => list.some(s => s.id === session.id) ? list.map(s => s.id === session.id ? session : s) : [...list, session])
-      if (orientation) { dispatch({ type: 'split', orientation, group, newId: session.id }) }
-      else dispatch({ type: 'add', id: session.id, group })
-    } catch (e) { if (reportToModal) throw e; setError(String(e)) } finally { setBusy(false); setCreatingGroup(null) }
+      const session = agent === undefined ? await window.workspace.create(cwd) : await window.workspace.create(cwd, agent)
+      if (session.status === 'error') throw new Error(session.error || 'Could not start the terminal session')
+      setSessions(list => (list.some(s => s.id === session.id) ? list.map(s => (s.id === session.id ? session : s)) : [...list, session]))
+      if (orientation) {
+        dispatch({ type: 'split', orientation, group, newId: session.id })
+      } else {
+        dispatch({ type: 'add', id: session.id, group })
+      }
+    } catch (e) {
+      if (reportToModal) throw e
+      setError(String(e))
+    } finally {
+      setBusy(false)
+      setCreatingGroup(null)
+    }
   }
   async function close(id: string) {
     if (closing.includes(id)) return
@@ -240,13 +290,18 @@ export default function App() {
   }
   const needsPartner = layout.groups[layout.focused].ids.length === 1
   const focusedSession = sessions.find(s => s.id === layout.groups[layout.focused]?.active)
-  return <div className="workspace flex h-dvh overflow-hidden">
-    <Sidebar routerInstalled={routerInstalled} page={page} onPage={value => { setFindSkills(false); setSetupPackage(undefined); setSetupPlugin(null); setPage(value) }} collapsed={sidebarCollapsed} onToggle={() => setSidebarCollapsed(value => !value)} />
+  const windowControls = window.shumoraWindow
+  return <div className={`workspace flex h-dvh overflow-hidden${windowControls ? ' custom-window-chrome' : ''}`}>
+    {windowControls && <WindowControls controls={windowControls} />}
+    <Sidebar preview={tauriPreview} routerInstalled={routerInstalled} page={page} onPage={value => { setFindSkills(false); setSetupPackage(undefined); setSetupPlugin(null); setPage(value) }} collapsed={sidebarCollapsed} onToggle={() => setSidebarCollapsed(value => !value)} />
     <main className="flex min-w-0 flex-1 flex-col" style={{ display: page === 'workspace' ? 'flex' : 'none' }}>
-      <header className="toolbar">       
+      <header className="toolbar" onMouseDown={event => {
+        if (event.button !== 0 || (event.target !== event.currentTarget && !(event.target instanceof HTMLHeadingElement))) return
+        void windowControls?.startDragging?.().catch(error => setError(String(error)))
+      }}>
         <h1>{t("Terminals")}</h1>
         <button className="folder-button workspace-folder" title={t("Active terminal folder. Click to open a new terminal in another folder.")} aria-label={t("New terminal in folder…")} disabled={busy} onClick={() => requestSession(layout.focused, undefined, true)}><span aria-hidden="true">▱</span><span title={activeSession?.cwd || folder}>{activeSession?.cwd || folder || t("Loading folder…")}</span></button>
-        {focusedSession && <GitReviewButton key={focusedSession.id} sessionId={focusedSession.id} sessionName={focusedSession.name} sessions={sessions} visible={page === 'workspace'} />}
+        {!tauriPreview && focusedSession && <GitReviewButton key={focusedSession.id} sessionId={focusedSession.id} sessionName={focusedSession.name} sessions={sessions} visible={page === 'workspace'} />}
         <div className="layout-switch" role="group" aria-label={t("Terminal layout")}>
           <button type="button" className="layout-icon-button" disabled={busy || !sessions.length || layout.groups.length >= 4} aria-label={needsPartner ? t("New session in split right") : t("Split right")} title={needsPartner ? t("New session in split right") : t("Split right")} onClick={() => doSplit('right')}>
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="16" rx="2.5" /><path d="M12 4v16" /></svg>
@@ -259,6 +314,7 @@ export default function App() {
           </button></>}
         </div>
       </header>
+      {tauriPreview && <p className="exit-note" role="status">Tauri terminal preview · Git, integrations, settings and updates are not available yet.</p>}
       {error && <div className="global-error" role="alert">{t(error)}<Button size="xs" variant="ghost" colorPalette="red" onClick={() => setError('')}>{t("Dismiss")}</Button></div>}
       <div className="tab-workspace" ref={area}>
         {creatingGroup !== null && <div className="terminal-create-loading" style={position(creatingGroup, 1)}><span className="terminal-loading-spinner" role="progressbar" aria-label={t('Loading terminal')} /></div>}
@@ -300,14 +356,53 @@ export default function App() {
               </div>
             })}
           </div>
-          <Button size="xs" variant="ghost" flexShrink="0" aria-label={t("New session in group {number}", { number: index + 1 })} title={t("New session")} disabled={busy} onClick={() => requestSession(index)}>＋</Button>
+          <div className="session-launcher">
+            <button type="button" className="layout-icon-button"
+              aria-label={t("New session in group {number}", { number: index + 1 })}
+              title={t("New session")}
+              disabled={busy}
+              onClick={() => void createSession({ group: index, agent: groupActiveSession(index)?.agent })}
+            >
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14" /></svg>
+            </button>
+            <Menu.Root
+              open={launcherGroup === index}
+              onOpenChange={({ open }) => {
+                if (open) {
+                  setTabMenu(null)
+                  setLauncherGroup(index)
+                } else {
+                  setLauncherGroup(current => (current === index ? null : current))
+                }
+              }}
+              positioning={{ placement: 'bottom-end' }}
+              onSelect={({ value }) => void createSession({ group: index, agent: value as TerminalAgent })}
+            >
+              <Menu.Trigger asChild>
+                <button type="button" className="layout-icon-button" disabled={busy} aria-label={t("New session options in group {number}", { number: index + 1 })}>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false"><path d="m7 10 5 5 5-5" /></svg>
+                </button>
+              </Menu.Trigger>
+              <Portal>
+                <Menu.Positioner>
+                  <Menu.Content minW="140px">
+                    {TERMINAL_AGENTS.map(agent => (
+                      <Menu.Item key={agent} value={agent} disabled={busy || !launcherStatus?.installed[agent]}>
+                        {TERMINAL_AGENT_LABELS[agent]}
+                      </Menu.Item>
+                    ))}
+                  </Menu.Content>
+                </Menu.Positioner>
+              </Portal>
+            </Menu.Root>
+          </div>
           {split && <Button size="xs" variant="ghost" flexShrink="0" aria-label={t("Move active tab from group {number} to other group", { number: index + 1 })} title={t("Move active tab to other group")} disabled={busy} onClick={() => dispatch({ type: 'move', group: index })}>⇄</Button>}
         </div>)}
         {sessions.map(session => {
           const index = layout.groups.findIndex(g => g.ids.includes(session.id))
           const visible = index >= 0 && layout.groups[index].active === session.id
           return <div key={session.id} id={`panel-${session.id}`} role="tabpanel" aria-labelledby={`tab-${session.id}`} className="session-panel" style={{ ...position(Math.max(0, index), 2), display: visible ? 'flex' : 'none' }}>
-            <TerminalPane session={session} visible={visible && page === 'workspace'} focused={visible && page === 'workspace' && layout.focused === index} autoFocusBlocked={tabMenu !== null || renaming !== null} onFocus={() => dispatch({ type: 'focus', group: index })} />
+            <TerminalPane session={session} visible={visible && page === 'workspace'} focused={visible && page === 'workspace' && layout.focused === index} autoFocusBlocked={tabMenu !== null || launcherGroup !== null || renaming !== null} onFocus={() => dispatch({ type: 'focus', group: index })} />
           </div>
         })}
         {separators.map(separator => <div key={separator.path} className={`group-separator separator-${separator.orientation}`} role="separator" tabIndex={0} aria-label={t("Resize terminal groups")} aria-orientation={separator.orientation === 'right' ? "vertical" : "horizontal"} aria-valuemin={25} aria-valuemax={75} aria-valuenow={separator.ratio} style={{ position: 'absolute', left: separator.orientation === 'right' ? `calc(${separator.left}% - 3px)` : `${separator.left}%`, top: separator.orientation === 'down' ? `calc(${separator.top}% - 3px)` : `${separator.top}%`, width: separator.orientation === 'right' ? 6 : `${separator.width}%`, height: separator.orientation === 'down' ? 6 : `${separator.height}%` }}
@@ -341,7 +436,7 @@ export default function App() {
       {page === 'library' && <Library initialType={findSkills ? 'skill' : ''} key={setupPackage || setupPlugin || (findSkills ? 'skills' : 'catalog')} initialPlugin={setupPlugin} initialPackage={setupPackage} onPluginStatus={pluginStatus} />}
       {page === '9router' && routerInstalled && <RouterDashboard />}
     </Suspense></PageBoundary>
-    <WorkspaceSetup startupOnly active={page === 'workspace'} onContinue={async () => {}} onPackage={name => { setSetupPlugin(null); setSetupPackage(name); setPage('library') }} onSetup={id => { setSetupPackage(undefined); setSetupPlugin(id); setPage('library') }} />
+    {!tauriPreview && <WorkspaceSetup startupOnly active={page === 'workspace'} onContinue={async () => {}} onPackage={name => { setSetupPlugin(null); setSetupPackage(name); setPage('library') }} onSetup={id => { setSetupPackage(undefined); setSetupPlugin(id); setPage('library') }} />}
     <GitAskPassModal />
     {tabMenu && <Portal><div ref={tabMenuElement} className="terminal-tab-menu" role="menu" aria-labelledby={`tab-${tabMenu.id}`} style={{ left: tabMenu.x, top: tabMenu.y }} onKeyDown={event => {
       const items = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'))
@@ -362,7 +457,7 @@ export default function App() {
         setTabMenu(null)
         if (session) { renameDone.current = false; setRenaming({ id: session.id, name: session.name }) }
       }}>{t('Rename')}</button>
-      <button type="button" role="menuitem" disabled={busy} onClick={() => { const group = tabMenu.group; setTabMenu(null); void add(group) }}>{t('Duplicate')}</button>
+      <button type="button" role="menuitem" disabled={busy} onClick={() => { const group = tabMenu.group; setTabMenu(null); void createSession({ group }) }}>{t('Duplicate')}</button>
     </div></Portal>}
     <Dialog.Root role="alertdialog" open={closeTarget !== null} placement="center" size="sm" initialFocusEl={() => cancelClose.current} closeOnInteractOutside={false} onOpenChange={({ open }) => { if (!open && !closing.length) setCloseTarget(null) }}>
       <Portal>

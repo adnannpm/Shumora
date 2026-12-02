@@ -37,6 +37,8 @@ Shumora is under active development. Available installers and platform support c
 4. **Open Terminals and choose your project folder.** Create a session in the repository you want the agent to work on. Separate sessions can use different folders.
 5. **Start working in the agent's terminal interface.** Write prompts and use the commands supported by your selected agent. Split the workspace when you want to see multiple sessions at once.
 
+Terminal panes use Ghostty Web. Inline terminal images are not supported.
+
 Switching tabs or navigating to another page does not stop a running terminal. Closing a session or quitting the application can interrupt its work; review confirmation dialogs before continuing.
 
 ## What you can do
@@ -94,7 +96,7 @@ Shumora does not bundle provider subscriptions or grant access to paid models. U
 - A desktop display for launching Electron.
 - A native build toolchain if compatible dependency binaries are unavailable: C/C++, make, and Python on Linux; appropriate Visual Studio Build Tools and Python on Windows.
 
-Built with **Electron, React, TypeScript, xterm.js, node-pty, and SQLite**. Native dependencies are prepared for Electron during installation.
+Built with **Electron, React, TypeScript, Ghostty Web, node-pty, and SQLite**. Native dependencies are prepared for Electron during installation.
 
 ## Run from source
 

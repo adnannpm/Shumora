@@ -2,6 +2,19 @@ import { createRoot } from 'react-dom/client'
 import App from './App'
 import { Provider } from './Provider'
 import { ReleaseNotesProvider } from './ReleaseNotes'
-import '@xterm/xterm/css/xterm.css'
 import './style.css'
-createRoot(document.getElementById('root')!).render(<Provider><ReleaseNotesProvider><App /></ReleaseNotesProvider></Provider>)
+async function start() {
+  const node = document.getElementById('root')!
+  const tauriPreview = '__TAURI_INTERNALS__' in window
+  try {
+    if (tauriPreview) {
+      const { installTauriHost } = await import('./hosts/tauri')
+      await installTauriHost()
+    }
+    createRoot(node).render(<Provider><ReleaseNotesProvider><App tauriPreview={tauriPreview} /></ReleaseNotesProvider></Provider>)
+  } catch (error) {
+    node.setAttribute('role', 'alert')
+    node.textContent = `Could not start Shumora: ${String(error)}`
+  }
+}
+void start()

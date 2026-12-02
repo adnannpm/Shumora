@@ -24,7 +24,7 @@ it('keeps Ctrl+C without a selection available for interrupt', () => {
   expect(handle(key('c'))).toBe(true)
   expect(options.copy).not.toHaveBeenCalled()
 })
-it.each([{ ctrlKey: true }, { ctrlKey: true, shiftKey: true }, { ctrlKey: false, metaKey: true }])('pastes once via xterm with %j', async modifiers => {
+it.each([{ ctrlKey: true }, { ctrlKey: true, shiftKey: true }, { ctrlKey: false, metaKey: true }])('pastes once with %j', async modifiers => {
   const { handle, options, term } = setup()
   expect(handle(key('v', modifiers))).toBe(false)
   handle(key('v', modifiers, 'keyup'))

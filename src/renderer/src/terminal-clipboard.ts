@@ -1,4 +1,4 @@
-import type { Terminal } from '@xterm/xterm'
+import type { Terminal } from 'ghostty-web'
 
 type ClipboardTerminal = Pick<Terminal, 'getSelection' | 'paste'>
 
@@ -20,7 +20,7 @@ export function terminalClipboardHandler(term: ClipboardTerminal, options: {
     const paste = key === 'v'
     if (!copy && !paste) return true
     event.preventDefault()
-    // xterm invokes the custom handler for keyup/keypress too. Act only once.
+    // Only act on a fresh keydown.
     if (event.type !== 'keydown' || event.repeat) return false
     if (copy && selection) void options.copy(selection).catch(options.report)
     if (paste && options.canPaste()) {

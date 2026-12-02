@@ -1,10 +1,31 @@
 // @vitest-environment jsdom
 import React from 'react'
-import { afterEach, expect, it } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { afterEach, expect, it, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { Provider } from '../src/renderer/src/Provider'
 import { Sidebar } from '../src/renderer/src/Sidebar'
-afterEach(cleanup)
+afterEach(() => { cleanup(); vi.unstubAllGlobals() })
+it('resizes by keyboard, clamps the width, and remembers it across collapse and reload', () => {
+  const storage = new Map([['shumora.sidebar-width', '250']])
+  vi.stubGlobal('localStorage', { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value) })
+  const props = { page: 'workspace' as const, onPage() {}, collapsed: false, onToggle() {}, routerInstalled: false }
+  const view = render(<Provider><Sidebar {...props} /></Provider>)
+  const handle = screen.getByRole('separator', { name: 'Resize sidebar' })
+  expect(handle.getAttribute('aria-valuenow')).toBe('250')
+  fireEvent.keyDown(handle, { key: 'ArrowRight' })
+  expect(Number(handle.getAttribute('aria-valuenow'))).toBeGreaterThan(250)
+  fireEvent.keyDown(handle, { key: 'End' })
+  const max = handle.getAttribute('aria-valuemax')
+  fireEvent.keyDown(handle, { key: 'ArrowRight' })
+  expect(handle.getAttribute('aria-valuenow')).toBe(max)
+  view.rerender(<Provider><Sidebar {...props} collapsed /></Provider>)
+  expect(screen.queryByRole('separator', { name: 'Resize sidebar' })).toBeNull()
+  view.rerender(<Provider><Sidebar {...props} /></Provider>)
+  expect(screen.getByRole('separator', { name: 'Resize sidebar' }).getAttribute('aria-valuenow')).toBe(max)
+  view.unmount()
+  render(<Provider><Sidebar {...props} /></Provider>)
+  expect(screen.getByRole('separator', { name: 'Resize sidebar' }).getAttribute('aria-valuenow')).toBe(max)
+})
 it('uses a team icon for Council distinct from the router icon in both sidebar layouts', () => {
   const props = { page: 'meeting' as const, onPage() {}, collapsed: false, onToggle() {}, routerInstalled: true }
   const view = render(<Provider><Sidebar {...props} /></Provider>)

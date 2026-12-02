@@ -1,8 +1,21 @@
+import { useEffect, useRef, useState } from 'react'
 import { useLanguage } from './Language'
 import { Button } from '@chakra-ui/react'
 import shumoraLogo from './assets/shumora-logo.png'
 
 export type Page = 'workspace' | 'meeting' | '9router' | 'library' | 'settings'
+const defaultWidth = 232, minWidth = 160, maxWidth = 320
+const widthKey = 'shumora.sidebar-width'
+const clampWidth = (width: number) => Math.max(minWidth, Math.min(maxWidth, Math.round(width)))
+
+function loadSidebarWidth() {
+  try {
+    const saved = window.localStorage.getItem(widthKey)
+    const width = Number(saved)
+    if (saved && Number.isFinite(width)) return clampWidth(width)
+  } catch { /* Storage may be unavailable. */ }
+  return defaultWidth
+}
 function NavIcon({ type }: { type: 'terminal' | 'council' | 'router' | 'library' | 'settings' | 'collapse' }) {
   const { t } = useLanguage()
   return <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -14,23 +27,50 @@ function NavIcon({ type }: { type: 'terminal' | 'council' | 'router' | 'library'
         : <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M9 4v16m7-11-3 3 3 3" /></>}
   </svg>
 }
-export function Sidebar({ page, onPage, collapsed, onToggle, routerInstalled }: { page: Page; onPage: (page: Page) => void; collapsed: boolean; onToggle: () => void; routerInstalled: boolean }) {
+export function Sidebar({ page, onPage, collapsed, onToggle, routerInstalled, preview = false }: { page: Page; onPage: (page: Page) => void; collapsed: boolean; onToggle: () => void; routerInstalled: boolean; preview?: boolean }) {
   const { t } = useLanguage()
-  return <aside className={`app-sidebar ${collapsed ? 'collapsed' : ''}`} aria-label={t("Main sidebar")}>
+  const [width, setWidth] = useState(loadSidebarWidth)
+  const [resizing, setResizing] = useState(false)
+  const drag = useRef<{ pointerId: number; startX: number; startWidth: number } | null>(null)
+  useEffect(() => {
+    if (resizing) return
+    try { window.localStorage.setItem(widthKey, String(width)) } catch { /* Storage may be unavailable. */ }
+  }, [width, resizing])
+  return <aside id="app-sidebar" className={`app-sidebar${collapsed ? ' collapsed' : ''}${resizing ? ' resizing' : ''}`} style={collapsed ? undefined : { width }} aria-label={t("Main sidebar")}>
     <div className="sidebar-brand"><img className="sidebar-logo" src={shumoraLogo} alt="" aria-hidden="true" /><span className="sidebar-label" aria-hidden={collapsed}>{t("Shumora")}</span></div>
     <nav aria-label={t("Main navigation")} className="sidebar-navigation">
       <div className="sidebar-group" role="group" aria-label={t("Workspace")}><div className="sidebar-group-label" aria-hidden="true">{!collapsed && t("Workspace")}</div>
       <Button variant="ghost" aria-label={t("Terminals")} title={collapsed ? t("Terminals") : undefined} aria-current={page === 'workspace' ? "page" : undefined} onClick={() => onPage('workspace')}><NavIcon type="terminal" /><span className="sidebar-label" aria-hidden={collapsed}>{t("Terminals")}</span></Button>
-      <Button variant="ghost" aria-label={t("Council")} title={collapsed ? t("Council") : undefined} aria-current={page === 'meeting' ? "page" : undefined} onClick={() => onPage('meeting')}><NavIcon type="council" /><span className="sidebar-label" aria-hidden={collapsed}>{t("Council")}</span></Button>
+      <Button disabled={preview} variant="ghost" aria-label={t("Council")} title={collapsed ? t("Council") : undefined} aria-current={page === 'meeting' ? "page" : undefined} onClick={() => onPage('meeting')}><NavIcon type="council" /><span className="sidebar-label" aria-hidden={collapsed}>{t("Council")}</span></Button>
       </div>
       {routerInstalled && <div className="sidebar-group" role="group" aria-label={t("Integrations")}><div className="sidebar-group-label" aria-hidden="true">{!collapsed && t("Integrations")}</div>
       <Button variant="ghost" aria-label={t("9router")} title={collapsed ? t("9router") : undefined} aria-current={page === '9router' ? "page" : undefined} onClick={() => onPage('9router')}><NavIcon type="router" /><span className="sidebar-label" aria-hidden={collapsed}>{t("9router")}</span></Button>
       </div>}
       <div className="sidebar-group" role="group" aria-label={t("Manage")}><div className="sidebar-group-label" aria-hidden="true">{!collapsed && t("Manage")}</div>
-      <Button variant="ghost" aria-label={t("Library")} title={collapsed ? t("Library") : undefined} aria-current={page === 'library' ? "page" : undefined} onClick={() => onPage('library')}><NavIcon type="library" /><span className="sidebar-label" aria-hidden={collapsed}>{t("Library")}</span></Button>
-      <Button variant="ghost" aria-label={t("Settings")} title={collapsed ? t("Settings") : undefined} aria-current={page === 'settings' ? "page" : undefined} onClick={() => onPage('settings')}><NavIcon type="settings" /><span className="sidebar-label" aria-hidden={collapsed}>{t("Settings")}</span></Button>
+      <Button disabled={preview} variant="ghost" aria-label={t("Library")} title={collapsed ? t("Library") : undefined} aria-current={page === 'library' ? "page" : undefined} onClick={() => onPage('library')}><NavIcon type="library" /><span className="sidebar-label" aria-hidden={collapsed}>{t("Library")}</span></Button>
+      <Button disabled={preview} variant="ghost" aria-label={t("Settings")} title={collapsed ? t("Settings") : undefined} aria-current={page === 'settings' ? "page" : undefined} onClick={() => onPage('settings')}><NavIcon type="settings" /><span className="sidebar-label" aria-hidden={collapsed}>{t("Settings")}</span></Button>
       </div>
     </nav>
     <div className="sidebar-bottom"><Button variant="ghost" bg="transparent" _hover={{ bg: 'var(--selected)', color: 'var(--selected-text)' }} _active={{ bg: 'var(--selected)', color: 'var(--selected-text)' }} aria-label={collapsed ? t("Expand sidebar") : t("Collapse sidebar")} title={collapsed ? t("Expand sidebar") : undefined} aria-expanded={!collapsed} onClick={onToggle}><span className={`collapse-icon ${collapsed ? 'expanded-direction' : ''}`}><NavIcon type="collapse" /></span><span className="sidebar-label" aria-hidden={collapsed}>{t("Collapse")}</span></Button></div>
+    {!collapsed && <div className="sidebar-resize-handle" role="separator" tabIndex={0} aria-label={t('Resize sidebar')} aria-controls="app-sidebar" aria-orientation="vertical" aria-valuemin={minWidth} aria-valuemax={maxWidth} aria-valuenow={width}
+      onPointerDown={event => {
+        if (event.button !== 0 || drag.current) return
+        event.currentTarget.focus()
+        event.currentTarget.setPointerCapture(event.pointerId)
+        drag.current = { pointerId: event.pointerId, startX: event.clientX, startWidth: width }
+        setResizing(true)
+      }}
+      onPointerMove={event => {
+        const gesture = drag.current
+        if (!gesture || gesture.pointerId !== event.pointerId) return
+        setWidth(clampWidth(gesture.startWidth + event.clientX - gesture.startX))
+      }}
+      onLostPointerCapture={() => { drag.current = null; setResizing(false) }}
+      onKeyDown={event => {
+        const next = event.key === 'Home' ? minWidth : event.key === 'End' ? maxWidth : event.key === 'ArrowLeft' ? width - 8 : event.key === 'ArrowRight' ? width + 8 : undefined
+        if (next === undefined) return
+        event.preventDefault()
+        setWidth(clampWidth(next))
+      }} />}
   </aside>
 }

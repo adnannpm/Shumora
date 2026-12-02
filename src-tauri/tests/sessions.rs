@@ -1,0 +1,134 @@
+#![cfg(unix)]
+
+use portable_pty::CommandBuilder;
+use shumora_tauri::sessions::{Agent, Event, Sessions, Status};
+use std::{path::Path, sync::mpsc::Receiver, time::Duration};
+
+fn command(source: &'static str) -> impl Fn(Agent, &Path) -> Result<CommandBuilder, String> {
+    move |_, cwd| {
+        let mut cmd = CommandBuilder::new("/bin/sh");
+        cmd.args(["-c", source]);
+        cmd.cwd(cwd);
+        Ok(cmd)
+    }
+}
+
+fn finished(events: &Receiver<Event>) -> Vec<(u64, String)> {
+    let mut chunks = Vec::new();
+    loop {
+        match events
+            .recv_timeout(Duration::from_secs(5))
+            .expect("PTY event")
+        {
+            Event::Data { seq, data, .. } => chunks.push((seq, data)),
+            Event::State { session } if session.status == Status::Exited => return chunks,
+            _ => {}
+        }
+    }
+}
+
+#[test]
+fn decodes_split_utf8_and_snapshots_ordered_output_before_exit() {
+    let sessions = Sessions::new(
+        command("printf '\\303'; sleep .1; printf '\\251done'"),
+        512_000,
+    );
+    let events = sessions.subscribe();
+    let session = sessions.create(Path::new("/tmp"), Agent::Pi).unwrap();
+    let chunks = finished(&events);
+    assert!(!chunks.is_empty());
+    assert_eq!(
+        chunks.iter().map(|(seq, _)| *seq).collect::<Vec<_>>(),
+        (1..=chunks.len() as u64).collect::<Vec<_>>()
+    );
+    assert_eq!(
+        chunks
+            .iter()
+            .map(|(_, data)| data.as_str())
+            .collect::<String>(),
+        "édone"
+    );
+    let snapshot = sessions.snapshot(&session.id).unwrap();
+    assert_eq!(snapshot.output, "édone");
+    assert_eq!(snapshot.seq, chunks.len() as u64);
+    assert_eq!(snapshot.session.exit_code, Some(0));
+}
+
+#[test]
+fn preserves_character_boundaries_when_history_is_trimmed() {
+    let sessions = Sessions::new(command("printf '12🦀345'"), 5);
+    let events = sessions.subscribe();
+    let session = sessions.create(Path::new("/tmp"), Agent::OpenCode).unwrap();
+    finished(&events);
+    assert_eq!(sessions.snapshot(&session.id).unwrap().output, "🦀345");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn dropping_the_session_service_reaps_its_child() {
+    let sessions = Sessions::new(
+        command("printf '%s\\n' \"$$\"; IFS= read -r unused"),
+        512_000,
+    );
+    let events = sessions.subscribe();
+    let session = sessions.create(Path::new("/tmp"), Agent::Pi).unwrap();
+    let mut output = String::new();
+    while !output.contains('\n') {
+        if let Event::Data { data, .. } = events.recv_timeout(Duration::from_secs(5)).unwrap() {
+            output.push_str(&data);
+        }
+    }
+    let pid: u32 = output.trim().parse().unwrap();
+    assert_eq!(
+        sessions.snapshot(&session.id).unwrap().session.status,
+        Status::Running
+    );
+    assert!(Path::new(&format!("/proc/{pid}")).exists());
+    drop(sessions);
+    assert!(!Path::new(&format!("/proc/{pid}")).exists());
+}
+
+#[test]
+fn supports_live_input_resize_rename_stop_and_restart() {
+    let sessions = Sessions::new(
+        command("IFS= read -r input; printf 'got:%s' \"$input\""),
+        512_000,
+    );
+    let events = sessions.subscribe();
+    let session = sessions.create(Path::new("/tmp"), Agent::Pi).unwrap();
+    assert!(sessions.resize(&session.id, 0, 24).is_err());
+    assert!(sessions.resize(&session.id, 80, 1001).is_err());
+    sessions.resize(&session.id, 80, 24).unwrap();
+    assert!(sessions.rename(&session.id, "bad\nname").is_err());
+    assert_eq!(
+        sessions.rename(&session.id, " New tab ").unwrap().name,
+        "New tab"
+    );
+    sessions.input(&session.id, "hello\n").unwrap();
+    finished(&events);
+    assert!(
+        sessions
+            .snapshot(&session.id)
+            .unwrap()
+            .output
+            .contains("got:hello")
+    );
+    let restarted = sessions.restart(&session.id).unwrap();
+    assert_eq!(restarted.generation, 2);
+    assert_eq!(restarted.name, "New tab");
+    assert!(
+        !sessions
+            .snapshot(&session.id)
+            .unwrap()
+            .output
+            .contains("got:hello")
+    );
+    sessions.stop(&session.id).unwrap();
+    sessions.input(&session.id, "ignored").unwrap();
+    assert_eq!(
+        sessions.snapshot(&session.id).unwrap().session.status,
+        Status::Exited
+    );
+    assert!(sessions.close(&session.id).unwrap());
+    assert!(sessions.snapshot(&session.id).is_err());
+}
