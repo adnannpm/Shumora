@@ -20,7 +20,7 @@ const RouterDashboard = lazy(() => import('./RouterDashboard').then(module => ({
 import type { RouterPlugin } from '../../shared/plugins'
 import { initialLayout, layoutReducer, layoutRects, type Layout } from './layout'
 
-export default function App() {
+export default function App({ tauriPreview = false }: { tauriPreview?: boolean } = {}) {
   const { t } = useLanguage()
   const [sessions, setSessions] = useState<Session[]>([])
   const [unread, setUnread] = useState<string[]>([])
@@ -293,12 +293,15 @@ export default function App() {
   const windowControls = window.shumoraWindow
   return <div className={`workspace flex h-dvh overflow-hidden${windowControls ? ' custom-window-chrome' : ''}`}>
     {windowControls && <WindowControls controls={windowControls} />}
-    <Sidebar routerInstalled={routerInstalled} page={page} onPage={value => { setFindSkills(false); setSetupPackage(undefined); setSetupPlugin(null); setPage(value) }} collapsed={sidebarCollapsed} onToggle={() => setSidebarCollapsed(value => !value)} />
+    <Sidebar preview={tauriPreview} routerInstalled={routerInstalled} page={page} onPage={value => { setFindSkills(false); setSetupPackage(undefined); setSetupPlugin(null); setPage(value) }} collapsed={sidebarCollapsed} onToggle={() => setSidebarCollapsed(value => !value)} />
     <main className="flex min-w-0 flex-1 flex-col" style={{ display: page === 'workspace' ? 'flex' : 'none' }}>
-      <header className="toolbar">       
+      <header className="toolbar" onMouseDown={event => {
+        if (event.button !== 0 || (event.target !== event.currentTarget && !(event.target instanceof HTMLHeadingElement))) return
+        void windowControls?.startDragging?.().catch(error => setError(String(error)))
+      }}>
         <h1>{t("Terminals")}</h1>
         <button className="folder-button workspace-folder" title={t("Active terminal folder. Click to open a new terminal in another folder.")} aria-label={t("New terminal in folder…")} disabled={busy} onClick={() => requestSession(layout.focused, undefined, true)}><span aria-hidden="true">▱</span><span title={activeSession?.cwd || folder}>{activeSession?.cwd || folder || t("Loading folder…")}</span></button>
-        {focusedSession && <GitReviewButton key={focusedSession.id} sessionId={focusedSession.id} sessionName={focusedSession.name} sessions={sessions} visible={page === 'workspace'} />}
+        {!tauriPreview && focusedSession && <GitReviewButton key={focusedSession.id} sessionId={focusedSession.id} sessionName={focusedSession.name} sessions={sessions} visible={page === 'workspace'} />}
         <div className="layout-switch" role="group" aria-label={t("Terminal layout")}>
           <button type="button" className="layout-icon-button" disabled={busy || !sessions.length || layout.groups.length >= 4} aria-label={needsPartner ? t("New session in split right") : t("Split right")} title={needsPartner ? t("New session in split right") : t("Split right")} onClick={() => doSplit('right')}>
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="16" rx="2.5" /><path d="M12 4v16" /></svg>
@@ -311,6 +314,7 @@ export default function App() {
           </button></>}
         </div>
       </header>
+      {tauriPreview && <p className="exit-note" role="status">Tauri terminal preview · Git, integrations, settings and updates are not available yet.</p>}
       {error && <div className="global-error" role="alert">{t(error)}<Button size="xs" variant="ghost" colorPalette="red" onClick={() => setError('')}>{t("Dismiss")}</Button></div>}
       <div className="tab-workspace" ref={area}>
         {creatingGroup !== null && <div className="terminal-create-loading" style={position(creatingGroup, 1)}><span className="terminal-loading-spinner" role="progressbar" aria-label={t('Loading terminal')} /></div>}
@@ -432,7 +436,7 @@ export default function App() {
       {page === 'library' && <Library initialType={findSkills ? 'skill' : ''} key={setupPackage || setupPlugin || (findSkills ? 'skills' : 'catalog')} initialPlugin={setupPlugin} initialPackage={setupPackage} onPluginStatus={pluginStatus} />}
       {page === '9router' && routerInstalled && <RouterDashboard />}
     </Suspense></PageBoundary>
-    <WorkspaceSetup startupOnly active={page === 'workspace'} onContinue={async () => {}} onPackage={name => { setSetupPlugin(null); setSetupPackage(name); setPage('library') }} onSetup={id => { setSetupPackage(undefined); setSetupPlugin(id); setPage('library') }} />
+    {!tauriPreview && <WorkspaceSetup startupOnly active={page === 'workspace'} onContinue={async () => {}} onPackage={name => { setSetupPlugin(null); setSetupPackage(name); setPage('library') }} onSetup={id => { setSetupPackage(undefined); setSetupPlugin(id); setPage('library') }} />}
     <GitAskPassModal />
     {tabMenu && <Portal><div ref={tabMenuElement} className="terminal-tab-menu" role="menu" aria-labelledby={`tab-${tabMenu.id}`} style={{ left: tabMenu.x, top: tabMenu.y }} onKeyDown={event => {
       const items = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'))

@@ -1,4 +1,5 @@
 export interface WindowControlsAPI {
+  startDragging?(): Promise<void>
   minimize(): Promise<void>
   toggleMaximize(): Promise<void>
   close(): Promise<void>

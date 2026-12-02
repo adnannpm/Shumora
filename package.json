@@ -6,6 +6,9 @@
   "main": "out/main/index.js",
   "scripts": {
     "dev": "electron-vite dev",
+    "tauri:frontend": "vite build --config vite.tauri.config.ts",
+    "tauri:build": "npm run tauri:frontend && cargo build --locked --manifest-path src-tauri/Cargo.toml --features custom-protocol",
+    "tauri:preview": "cargo run --locked --manifest-path src-tauri/Cargo.toml --features custom-protocol",
     "build": "npm run release:check && npm run typecheck && electron-vite build",
     "typecheck": "tsc --noEmit",
     "test": "vitest run --testTimeout=20000",
@@ -16,6 +19,7 @@
     "release:prepare": "node scripts/release-prepare.mjs"
   },
   "dependencies": {
+    "@tauri-apps/api": "2.12.5",
     "@chakra-ui/react": "^3.37.0",
     "@emotion/react": "^11.14.0",
     "better-sqlite3": "^13.0.3",
