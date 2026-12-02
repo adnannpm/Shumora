@@ -4,6 +4,7 @@ import { Button, Dialog, Menu, Portal } from '@chakra-ui/react'
 import type { Session } from '../../shared/types'
 import { TERMINAL_AGENTS, TERMINAL_AGENT_LABELS, type TerminalAgent, type TerminalAgentState } from '../../shared/terminal-agent'
 import { TerminalPane } from './TerminalPane'
+import { WindowControls } from './WindowControls'
 import { GitReviewButton } from './GitReview'
 import { Sidebar, type Page } from './Sidebar'
 import { PageBoundary } from './PageBoundary'
@@ -289,7 +290,9 @@ export default function App() {
   }
   const needsPartner = layout.groups[layout.focused].ids.length === 1
   const focusedSession = sessions.find(s => s.id === layout.groups[layout.focused]?.active)
-  return <div className="workspace flex h-dvh overflow-hidden">
+  const windowControls = window.shumoraWindow
+  return <div className={`workspace flex h-dvh overflow-hidden${windowControls ? ' custom-window-chrome' : ''}`}>
+    {windowControls && <WindowControls controls={windowControls} />}
     <Sidebar routerInstalled={routerInstalled} page={page} onPage={value => { setFindSkills(false); setSetupPackage(undefined); setSetupPlugin(null); setPage(value) }} collapsed={sidebarCollapsed} onToggle={() => setSidebarCollapsed(value => !value)} />
     <main className="flex min-w-0 flex-1 flex-col" style={{ display: page === 'workspace' ? 'flex' : 'none' }}>
       <header className="toolbar">       
@@ -350,16 +353,14 @@ export default function App() {
             })}
           </div>
           <div className="session-launcher">
-            <Button
-              size="xs"
-              variant="ghost"
+            <button type="button" className="layout-icon-button"
               aria-label={t("New session in group {number}", { number: index + 1 })}
               title={t("New session")}
               disabled={busy}
               onClick={() => void createSession({ group: index, agent: groupActiveSession(index)?.agent })}
             >
-              ＋
-            </Button>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14" /></svg>
+            </button>
             <Menu.Root
               open={launcherGroup === index}
               onOpenChange={({ open }) => {
@@ -374,9 +375,9 @@ export default function App() {
               onSelect={({ value }) => void createSession({ group: index, agent: value as TerminalAgent })}
             >
               <Menu.Trigger asChild>
-                <Button size="xs" variant="ghost" disabled={busy} aria-label={t("New session options in group {number}", { number: index + 1 })}>
-                  ▾
-                </Button>
+                <button type="button" className="layout-icon-button" disabled={busy} aria-label={t("New session options in group {number}", { number: index + 1 })}>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false"><path d="m7 10 5 5 5-5" /></svg>
+                </button>
               </Menu.Trigger>
               <Portal>
                 <Menu.Positioner>
