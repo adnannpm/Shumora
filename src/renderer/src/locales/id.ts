@@ -416,6 +416,7 @@ export const indonesian: Record<string, string> = {
   'Session needs attention': 'Sesi perlu perhatian', 'Process exited': 'Proses berhenti',
   '. Restart to begin a new Pi process; this does not resume the previous conversation.': '. Mulai ulang untuk membuka proses Pi baru; percakapan sebelumnya tidak dilanjutkan.',
   'Stop this session': 'Hentikan sesi ini', 'Restart this session': 'Mulai ulang sesi ini',
+  'Resize sidebar': 'Ubah lebar sidebar',
   'Window controls': 'Kontrol jendela', 'Minimize window': 'Minimalkan jendela', 'Maximize window': 'Maksimalkan jendela', 'Restore window': 'Pulihkan ukuran jendela', 'Close window': 'Tutup jendela',
   'Packages': 'Paket', 'Plugins': 'Plugin', 'Library categories': 'Kategori pustaka', 'Pi Packages': 'Paket Pi',
   'Extensions, skills, themes and prompts from pi.dev/packages.': 'Ekstensi, skill, tema, dan prompt dari pi.dev/packages.',

@@ -1,0 +1,494 @@
+use crate::{
+    terminal_history::{History, decode},
+    workspace_store::SavedSession,
+};
+use portable_pty::{Child, CommandBuilder, MasterPty, PtySize, native_pty_system};
+use serde::{Deserialize, Serialize};
+use std::{
+    io::{Read, Write},
+    path::{Path, PathBuf},
+    sync::{
+        Arc, Mutex, Weak,
+        mpsc::{self, Receiver, Sender, SyncSender, TrySendError},
+    },
+    thread,
+    time::Duration,
+};
+use uuid::Uuid;
+
+const MAX_SESSIONS: usize = 32;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Agent {
+    Pi,
+    OpenCode,
+}
+impl Agent {
+    pub fn executable(self) -> &'static str {
+        match self {
+            Self::Pi => "pi",
+            Self::OpenCode => "opencode",
+        }
+    }
+    fn label(self) -> &'static str {
+        match self {
+            Self::Pi => "Pi",
+            Self::OpenCode => "OpenCode",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Status {
+    Running,
+    Exited,
+    Error,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Session {
+    pub id: String,
+    pub name: String,
+    pub cwd: PathBuf,
+    pub agent: Agent,
+    pub status: Status,
+    pub generation: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub exit_code: Option<u32>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Snapshot {
+    pub session: Session,
+    pub output: String,
+    pub seq: u64,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(tag = "type", rename_all = "lowercase")]
+pub enum Event {
+    State {
+        session: Session,
+    },
+    Removed {
+        id: String,
+    },
+    Data {
+        id: String,
+        generation: u64,
+        seq: u64,
+        data: String,
+    },
+}
+
+struct Process {
+    master: Mutex<Box<dyn MasterPty + Send>>,
+    input: SyncSender<String>,
+    child: Mutex<Box<dyn Child + Send + Sync>>,
+}
+impl Process {
+    fn terminate(&self) -> Result<(), String> {
+        let mut child = self.child.lock().unwrap();
+        if child.try_wait().map_err(message)?.is_none() {
+            if let Err(error) = child.kill() {
+                if child.try_wait().map_err(message)?.is_none() {
+                    return Err(message(error));
+                }
+            }
+            child.wait().map_err(message)?;
+        }
+        Ok(())
+    }
+}
+struct Entry {
+    session: Session,
+    output: History,
+    seq: u64,
+    process: Option<Arc<Process>>,
+}
+#[derive(Default)]
+struct State {
+    entries: Vec<Entry>,
+    listeners: Vec<Sender<Event>>,
+    next_names: [u64; 2],
+}
+impl State {
+    fn entry(&mut self, id: &str) -> Result<&mut Entry, String> {
+        self.entries
+            .iter_mut()
+            .find(|e| e.session.id == id)
+            .ok_or_else(|| "Unknown session".into())
+    }
+    fn emit(&mut self, event: Event) {
+        self.listeners
+            .retain(|listener| listener.send(event.clone()).is_ok());
+    }
+}
+
+type Launch = dyn Fn(Agent, &Path) -> Result<CommandBuilder, String> + Send + Sync;
+pub struct Sessions {
+    state: Arc<Mutex<State>>,
+    lifecycle: Mutex<()>,
+    launch: Box<Launch>,
+    history_limit: usize,
+}
+fn message(e: impl std::fmt::Display) -> String {
+    e.to_string()
+}
+fn dimensions(cols: u16, rows: u16) -> Result<PtySize, String> {
+    if !(1..=1000).contains(&cols) || !(1..=1000).contains(&rows) {
+        return Err("Invalid terminal dimensions".into());
+    }
+    Ok(PtySize {
+        cols,
+        rows,
+        pixel_width: 0,
+        pixel_height: 0,
+    })
+}
+
+impl Sessions {
+    pub fn new(
+        launch: impl Fn(Agent, &Path) -> Result<CommandBuilder, String> + Send + Sync + 'static,
+        history_limit: usize,
+    ) -> Self {
+        Self {
+            state: Arc::default(),
+            lifecycle: Mutex::default(),
+            launch: Box::new(launch),
+            history_limit,
+        }
+    }
+    pub fn subscribe(&self) -> Receiver<Event> {
+        let (sender, receiver) = mpsc::channel();
+        self.state.lock().unwrap().listeners.push(sender);
+        receiver
+    }
+    pub fn list(&self) -> Vec<Session> {
+        self.state
+            .lock()
+            .unwrap()
+            .entries
+            .iter()
+            .map(|e| e.session.clone())
+            .collect()
+    }
+    pub fn snapshot(&self, id: &str) -> Result<Snapshot, String> {
+        let mut state = self.state.lock().unwrap();
+        let entry = state.entry(id)?;
+        Ok(Snapshot {
+            session: entry.session.clone(),
+            output: entry.output.text(),
+            seq: entry.seq,
+        })
+    }
+    pub fn create(&self, cwd: &Path, agent: Agent) -> Result<Session, String> {
+        let _gate = self.lifecycle.lock().unwrap();
+        let cwd = cwd.canonicalize().map_err(message)?;
+        if !cwd.is_dir() {
+            return Err("Working directory is not a folder".into());
+        }
+        let id = Uuid::new_v4().to_string();
+        {
+            let mut state = self.state.lock().unwrap();
+            if state.entries.len() >= MAX_SESSIONS {
+                return Err("Maximum of 32 terminal sessions".into());
+            }
+            let count = &mut state.next_names[usize::from(agent == Agent::OpenCode)];
+            *count += 1;
+            let name = format!("{} {}", agent.label(), count);
+            state.entries.push(Entry {
+                session: Session {
+                    id: id.clone(),
+                    name,
+                    cwd,
+                    agent,
+                    status: Status::Exited,
+                    generation: 0,
+                    error: None,
+                    exit_code: None,
+                },
+                output: History::new(self.history_limit),
+                seq: 0,
+                process: None,
+            });
+        }
+        self.start(&id)
+    }
+    pub fn restore(&self, tabs: Vec<SavedSession>) -> Result<(), String> {
+        let _gate = self.lifecycle.lock().unwrap();
+        {
+            let state = self.state.lock().unwrap();
+            if !state.entries.is_empty() || tabs.len() > MAX_SESSIONS {
+                return Err("Invalid workspace restoration".into());
+            }
+        }
+        for tab in tabs {
+            let id = tab.id.clone();
+            {
+                let mut state = self.state.lock().unwrap();
+                state.next_names[usize::from(tab.agent == Agent::OpenCode)] += 1;
+                state.entries.push(Entry {
+                    session: Session {
+                        id: id.clone(),
+                        name: tab.name,
+                        cwd: tab.cwd,
+                        agent: tab.agent,
+                        status: Status::Exited,
+                        generation: 0,
+                        error: None,
+                        exit_code: None,
+                    },
+                    output: History::new(self.history_limit),
+                    seq: 0,
+                    process: None,
+                });
+            }
+            self.start(&id)?;
+        }
+        Ok(())
+    }
+    fn start(&self, id: &str) -> Result<Session, String> {
+        let (agent, cwd) = {
+            let mut state = self.state.lock().unwrap();
+            let entry = state.entry(id)?;
+            (entry.session.agent, entry.session.cwd.clone())
+        };
+        let spawned = (|| {
+            if !cwd.is_dir() {
+                return Err("Working directory is not a folder".into());
+            }
+            let command = (self.launch)(agent, &cwd)?;
+            let pair = native_pty_system()
+                .openpty(dimensions(100, 30)?)
+                .map_err(message)?;
+            let reader = pair.master.try_clone_reader().map_err(message)?;
+            let mut writer = pair.master.take_writer().map_err(message)?;
+            let child = pair.slave.spawn_command(command).map_err(message)?;
+            // Queue input in arrival order rather than blocking the GUI on a PTY write.
+            let (input, queued) = mpsc::sync_channel::<String>(64);
+            thread::spawn(move || {
+                for data in queued {
+                    if writer.write_all(data.as_bytes()).is_err() {
+                        break;
+                    }
+                }
+            });
+            Ok::<_, String>((
+                reader,
+                Arc::new(Process {
+                    master: Mutex::new(pair.master),
+                    input,
+                    child: Mutex::new(child),
+                }),
+            ))
+        })();
+        let mut state = self.state.lock().unwrap();
+        let entry = state.entry(id)?;
+        entry.output = History::new(self.history_limit);
+        entry.seq = 0;
+        entry.session.generation += 1;
+        entry.session.exit_code = None;
+        let session = match spawned {
+            Ok((reader, process)) => {
+                entry.session.status = Status::Running;
+                entry.session.error = None;
+                entry.process = Some(process.clone());
+                let session = entry.session.clone();
+                state.emit(Event::State {
+                    session: session.clone(),
+                });
+                let weak = Arc::downgrade(&self.state);
+                let worker_session = session.clone();
+                thread::spawn(move || pump(weak, process, worker_session, reader));
+                return Ok(session);
+            }
+            Err(error) => {
+                entry.session.status = Status::Error;
+                entry.session.error = Some(error);
+                entry.session.clone()
+            }
+        };
+        state.emit(Event::State {
+            session: session.clone(),
+        });
+        Ok(session)
+    }
+    pub fn input(&self, id: &str, data: &str) -> Result<(), String> {
+        if data.encode_utf16().count() > 65_536 {
+            return Err("Invalid terminal input".into());
+        }
+        let process = self
+            .state
+            .lock()
+            .unwrap()
+            .entry(id)
+            .ok()
+            .and_then(|entry| entry.process.clone());
+        if let Some(process) = process {
+            if let Err(TrySendError::Full(_)) = process.input.try_send(data.to_owned()) {
+                return Err("Terminal input queue is full".into());
+            }
+        }
+        Ok(())
+    }
+    pub fn resize(&self, id: &str, cols: u16, rows: u16) -> Result<(), String> {
+        let size = dimensions(cols, rows)?;
+        let process = self
+            .state
+            .lock()
+            .unwrap()
+            .entry(id)
+            .ok()
+            .and_then(|entry| entry.process.clone());
+        if let Some(process) = process {
+            process
+                .master
+                .lock()
+                .unwrap()
+                .resize(size)
+                .map_err(message)?;
+        }
+        Ok(())
+    }
+    pub fn rename(&self, id: &str, name: &str) -> Result<Session, String> {
+        let name = name.trim();
+        if name.is_empty()
+            || name.encode_utf16().count() > 120
+            || name.bytes().any(|b| b < 32 || b == 127)
+        {
+            return Err("Invalid session name".into());
+        }
+        let mut state = self.state.lock().unwrap();
+        let entry = state.entry(id)?;
+        entry.session.name = name.to_owned();
+        let session = entry.session.clone();
+        state.emit(Event::State {
+            session: session.clone(),
+        });
+        Ok(session)
+    }
+    fn stop_locked(&self, id: &str) -> Result<(), String> {
+        let process = self.state.lock().unwrap().entry(id)?.process.clone();
+        let Some(process) = process else {
+            return Ok(());
+        };
+        process.terminate()?;
+        let mut state = self.state.lock().unwrap();
+        let entry = state.entry(id)?;
+        if entry.process.take().is_some() {
+            entry.session.status = Status::Exited;
+            let session = entry.session.clone();
+            state.emit(Event::State { session });
+        }
+        Ok(())
+    }
+    pub fn stop(&self, id: &str) -> Result<(), String> {
+        let _gate = self.lifecycle.lock().unwrap();
+        self.stop_locked(id)
+    }
+    pub fn restart(&self, id: &str) -> Result<Session, String> {
+        let _gate = self.lifecycle.lock().unwrap();
+        self.stop_locked(id)?;
+        self.start(id)
+    }
+    pub fn close(&self, id: &str) -> Result<bool, String> {
+        let _gate = self.lifecycle.lock().unwrap();
+        if self.state.lock().unwrap().entry(id).is_err() {
+            return Ok(true);
+        }
+        self.stop_locked(id)?;
+        let mut state = self.state.lock().unwrap();
+        state.entries.retain(|entry| entry.session.id != id);
+        state.emit(Event::Removed { id: id.to_owned() });
+        Ok(true)
+    }
+    pub fn shutdown(&self) {
+        let _gate = self.lifecycle.lock().unwrap();
+        for session in self.list() {
+            let _ = self.stop_locked(&session.id);
+        }
+    }
+}
+impl Drop for Sessions {
+    fn drop(&mut self) {
+        self.shutdown();
+    }
+}
+
+fn pump(
+    state: Weak<Mutex<State>>,
+    process: Arc<Process>,
+    session: Session,
+    mut reader: Box<dyn Read + Send>,
+) {
+    let mut raw = [0; 8192];
+    let mut pending = Vec::with_capacity(raw.len() + 3);
+    loop {
+        let count = match reader.read(&mut raw) {
+            Ok(n) => n,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => 0,
+        };
+        pending.extend_from_slice(&raw[..count]);
+        let data = decode(&mut pending, count == 0);
+        if !data.is_empty() {
+            let Some(state) = state.upgrade() else {
+                return;
+            };
+            let mut state = state.lock().unwrap();
+            let Ok(entry) = state.entry(&session.id) else {
+                return;
+            };
+            if !entry
+                .process
+                .as_ref()
+                .is_some_and(|active| Arc::ptr_eq(active, &process))
+            {
+                return;
+            }
+            entry.output.push(&data);
+            entry.seq += 1;
+            let seq = entry.seq;
+            state.emit(Event::Data {
+                id: session.id.clone(),
+                generation: session.generation,
+                seq,
+                data,
+            });
+        }
+        if count == 0 {
+            break;
+        }
+    }
+    // Publish exit only after draining final output; never wait while holding state.
+    let code = loop {
+        let status = process.child.lock().unwrap().try_wait();
+        match status {
+            Ok(Some(status)) => break Some(status.exit_code()),
+            Ok(None) => thread::sleep(Duration::from_millis(20)),
+            Err(_) => break None,
+        }
+    };
+    if let Some(state) = state.upgrade() {
+        let mut state = state.lock().unwrap();
+        if let Ok(entry) = state.entry(&session.id) {
+            if entry
+                .process
+                .as_ref()
+                .is_some_and(|active| Arc::ptr_eq(active, &process))
+            {
+                entry.process = None;
+                entry.session.status = Status::Exited;
+                entry.session.exit_code = code;
+                let session = entry.session.clone();
+                state.emit(Event::State { session });
+            }
+        }
+    }
+}
