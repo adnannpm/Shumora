@@ -3,39 +3,119 @@ import React from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
 import type { Session } from '../src/shared/types'
-const terminals = vi.hoisted(() => [] as Array<{ input: (data: string) => void; options: Record<string, unknown>; addons: Array<{ dispose?: () => void }>; disposed: boolean; keyHandler?: (event: KeyboardEvent) => boolean; cols: number; rows: number; buffer: { active: { baseY: number; viewportY: number } }; scrollToBottom: ReturnType<typeof vi.fn> }>)
-const fitting = vi.hoisted(() => ({ run: (_term: typeof terminals[number]) => {} }))
-const imageAddons = vi.hoisted(() => [] as Array<{ options: Record<string, unknown>; dispose: ReturnType<typeof vi.fn> }>)
-vi.mock('@xterm/addon-image', () => ({ ImageAddon: class {
-  dispose = vi.fn()
-  constructor(public options: Record<string, unknown>) { imageAddons.push(this) }
-} }))
-vi.mock('@xterm/xterm', () => ({ Terminal: class {
+const ghostty = vi.hoisted(() => ({ init: vi.fn(async () => {}), failOpen: false }))
+const terminals = vi.hoisted(() => [] as MockTerminal[])
+const fitting = vi.hoisted(() => ({ ghosttyCols: undefined as number | undefined, run: (_term: MockTerminal) => {} }))
+class MockTerminal {
   options: Record<string, unknown>
   input = (_: string) => {}
   cols = 80; rows = 24
-  buffer = { active: { baseY: 0, viewportY: 0 } }
-  scrollToBottom = vi.fn(() => { this.buffer.active.viewportY = this.buffer.active.baseY })
-  constructor(options: Record<string, unknown>) { this.options = options; terminals.push(this) }
-  addons: Array<{ dispose?: () => void }> = []
+  lines: string[] = []
+  buffer = { active: { baseY: 0, viewportY: 0 }, normal: {
+    getLine: (row: number) => ({ translateToString: () => this.lines[row] })
+  } }
+  output: string[] = []
   disposed = false
-  loadAddon(addon: { dispose?: () => void; activate?: (term: typeof terminals[number]) => void }) { this.addons.push(addon); addon.activate?.(this) }
   keyHandler?: (event: KeyboardEvent) => boolean
-  attachCustomKeyEventHandler(handler: (event: KeyboardEvent) => boolean) { this.keyHandler = handler }
+  private host?: HTMLElement
+  constructor(options: Record<string, unknown>) { this.options = options; terminals.push(this) }
+  loadAddon(addon: { activate: (term: MockTerminal) => void }) { addon.activate(this) }
+  attachCustomKeyEventHandler(handler: (event: KeyboardEvent) => boolean) { this.keyHandler = event => !handler(event) }
   getSelection() { return 'selected chat' }
   paste(data: string) { this.input(data) }
-  open() {} write() {} focus() {}
-  dispose() { this.disposed = true; this.addons.forEach(addon => addon.dispose?.()) }
+  open(host: HTMLElement) {
+    this.host = host
+    host.tabIndex = 0
+    if (ghostty.failOpen) throw Error('canvas unavailable')
+    this.focus()
+  }
+  write(data: string) {
+    this.output.push(data)
+    if (this.lines.length === 5000) { this.lines.shift(); this.lines.push(data) }
+    this.buffer.active.viewportY = this.buffer.active.baseY
+  }
+  focus() { this.host?.focus() }
+  dispose() { this.disposed = true }
   onData(callback: (data: string) => void) { this.input = callback; return { dispose() {} } }
-} }))
-vi.mock('@xterm/addon-fit', () => ({ FitAddon: class {
-  terminal!: typeof terminals[number]
-  activate(term: typeof terminals[number]) { this.terminal = term }
-  fit() { fitting.run(this.terminal) }
-} }))
-import { TerminalPane } from '../src/renderer/src/TerminalPane'
+  getViewportY() { return this.buffer.active.baseY - this.buffer.active.viewportY }
+  getScrollbackLength() { return this.buffer.active.baseY }
+  scrollLines(amount: number) { this.buffer.active.viewportY += amount }
+  resize(cols: number, rows: number) {
+    const viewport = this.getViewportY()
+    fitting.run(this)
+    Object.assign(this, { cols, rows })
+    this.buffer.active.viewportY = this.getScrollbackLength() - viewport
+  }
+}
+vi.mock('ghostty-web', () => ({
+  Ghostty: { load: ghostty.init },
+  Terminal: MockTerminal,
+  FitAddon: class {
+    private pane!: MockTerminal
+    activate(term: MockTerminal) { this.pane = term }
+    proposeDimensions() { return { cols: fitting.ghosttyCols ?? this.pane.cols, rows: this.pane.rows } }
+  }
+}))
+const { TerminalPane } = await import('../src/renderer/src/TerminalPane')
 import { Provider } from '../src/renderer/src/Provider'
-afterEach(() => { cleanup(); terminals.length = 0; imageAddons.length = 0; fitting.run = () => {}; vi.restoreAllMocks(); vi.unstubAllGlobals() })
+afterEach(() => { cleanup(); terminals.length = 0; fitting.run = () => {}; fitting.ghosttyCols = undefined; ghostty.failOpen = false; ghostty.init.mockClear(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
+it('shows an error when WASM fails to load', async () => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
+  ghostty.init.mockRejectedValueOnce(Error('WASM unavailable'))
+  const session: Session = { id: 'one', name: 'Pi 1', cwd: '/tmp', agent: 'pi', status: 'running', generation: 1 }
+  window.workspace = { snapshot: async () => ({ session, output: 'restored', seq: 1 }), onEvent: () => () => {} } as any
+  render(<Provider><TerminalPane session={session} visible focused={false} onFocus={() => {}} /></Provider>)
+  expect((await screen.findByRole('alert')).textContent).toContain('WASM unavailable')
+  expect(terminals).toHaveLength(0)
+})
+it('does not open a terminal after unmount during WASM loading', async () => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
+  let release!: () => void
+  ghostty.init.mockImplementationOnce(() => new Promise(resolve => { release = resolve }))
+  const session: Session = { id: 'one', name: 'Pi 1', cwd: '/tmp', agent: 'pi', status: 'running', generation: 1 }
+  const unsubscribe = vi.fn()
+  window.workspace = { snapshot: async () => ({ session, output: 'restored', seq: 1 }), onEvent: () => unsubscribe } as any
+  const view = render(<Provider><TerminalPane session={session} visible focused={false} onFocus={() => {}} /></Provider>)
+  await waitFor(() => expect(release).toBeTypeOf('function'))
+  view.unmount()
+  await act(async () => release())
+  expect(terminals).toHaveLength(0)
+  expect(unsubscribe).toHaveBeenCalledTimes(1)
+})
+it('disposes an unsuccessfully opened terminal and reports the error', async () => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
+  ghostty.failOpen = true
+  const session: Session = { id: 'one', name: 'Pi 1', cwd: '/tmp', agent: 'pi', status: 'running', generation: 1 }
+  window.workspace = { snapshot: async () => ({ session, output: 'restored', seq: 1 }), onEvent: () => () => {} } as any
+  const view = render(<Provider><TerminalPane session={session} visible focused={false} onFocus={() => {}} /></Provider>)
+  expect((await screen.findByRole('alert')).textContent).toContain('canvas unavailable')
+  expect(terminals[0].disposed).toBe(true)
+  expect(view.container.querySelector('.ghostty-surface')).toBeNull()
+})
+it('keeps focus in the selected pane when another visible pane opens', async () => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
+  const first: Session = { id: 'one', name: 'Pi 1', cwd: '/tmp', agent: 'pi', status: 'running', generation: 1 }
+  window.workspace = { snapshot: async () => ({ session: first, output: '', seq: 0 }), onEvent: () => () => {} } as any
+  const view = render(<Provider>
+    <TerminalPane session={first} visible focused onFocus={() => {}} />
+    <TerminalPane session={{ ...first, id: 'two', name: 'Pi 2' }} visible focused={false} onFocus={() => {}} />
+  </Provider>)
+  await waitFor(() => expect(view.container.querySelectorAll('.ghostty-surface')).toHaveLength(2))
+  expect(document.activeElement).toBe(screen.getByRole('region', { name: 'Pi 1 terminal' }).querySelector('.ghostty-surface'))
+})
+it('replays snapshot before queued newer output and ignores other generations', async () => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
+  const session: Session = { id: 'one', name: 'Pi 1', cwd: '/tmp', agent: 'pi', status: 'running', generation: 1 }
+  let emit!: (event: any) => void
+  window.workspace = { snapshot: async () => ({ session, output: 'snapshot', seq: 2 }), onEvent: (callback: typeof emit) => { emit = callback; return () => {} } } as any
+  render(<Provider><TerminalPane session={session} visible focused={false} onFocus={() => {}} /></Provider>)
+  act(() => {
+    emit({ type: 'data', id: 'one', generation: 1, seq: 2, data: 'duplicate' })
+    emit({ type: 'data', id: 'one', generation: 2, seq: 3, data: 'wrong generation' })
+    emit({ type: 'data', id: 'one', generation: 1, seq: 3, data: 'live' })
+  })
+  await waitFor(() => expect(terminals[0]?.output).toEqual(['snapshot', 'live']))
+})
 it.each(['[pi-9router-ext] Press any key to continue', 'Continue? [y/n]', '\r\nPi ready'])('removes the text-free spinner on initial output: %s', async output => {
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
   const session: Session = { id: 'one', name: 'Pi 1', cwd: '/tmp', agent: 'pi', status: 'running', generation: 1 }
@@ -47,6 +127,19 @@ it.each(['[pi-9router-ext] Press any key to continue', 'Continue? [y/n]', '\r\nP
   act(() => listener({ type: 'data', id: 'one', generation: 1, seq: 1, data: output }))
   expect(screen.queryByRole('progressbar')).toBeNull()
 })
+it('keeps the visible history anchored when live output evicts a line', async () => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
+  const session: Session = { id: 'one', name: 'Pi 1', cwd: '/tmp', agent: 'pi', status: 'running', generation: 1 }
+  let emit!: (event: any) => void
+  window.workspace = { snapshot: async () => ({ session, output: 'restored', seq: 1 }), onEvent: (callback: typeof emit) => { emit = callback; return () => {} } } as any
+  render(<Provider><TerminalPane session={session} visible focused={false} onFocus={() => {}} /></Provider>)
+  await waitFor(() => expect(terminals[0]?.output).toEqual(['restored']))
+  const term = terminals[0]
+  term.lines = Array.from({ length: 5000 }, (_, i) => `line ${i}`)
+  term.buffer.active = { baseY: 5000, viewportY: 4000 }
+  act(() => emit({ type: 'data', id: 'one', generation: 1, seq: 2, data: 'new line' }))
+  expect(term.lines[term.buffer.active.viewportY]).toBe('line 4000')
+})
 it('does not show loading over restored output or an exited session', async () => {
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
   const session: Session = { id: 'one', name: 'Pi 1', cwd: '/tmp', agent: 'pi', status: 'running', generation: 1 }
@@ -56,7 +149,7 @@ it('does not show loading over restored output or an exited session', async () =
   view.rerender(<Provider><TerminalPane session={{ ...session, status: 'exited' }} visible={false} focused={false} onFocus={() => {}} /></Provider>)
   expect(screen.queryByRole('progressbar')).toBeNull()
 })
-it('blocks input for stopped/failed sessions without recreating the terminal, and enables it after restart', async () => {
+it('blocks stopped input and re-enables it after restart', async () => {
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
   const session: Session = { id: 'one', name: 'Pi 1', cwd: '/tmp', agent: 'pi', status: 'running', generation: 1 }
   const input = vi.fn(async () => {})
@@ -64,10 +157,9 @@ it('blocks input for stopped/failed sessions without recreating the terminal, an
   const props = { visible: false, focused: false, onFocus() {} }
   const view = render(<Provider><TerminalPane {...props} session={session} /></Provider>)
   await waitFor(() => expect(terminals).toHaveLength(1))
-  expect(imageAddons).toHaveLength(1)
-  expect(imageAddons[0].options).toEqual({ storageLimit: 16, pixelLimit: 4_194_304 })
-  expect(terminals[0].addons).toContain(imageAddons[0])
-  expect(terminals[0].keyHandler).toBeTypeOf('function')
+  expect(screen.getByTitle('Stop this session').textContent).toBe('Stop')
+  expect(screen.getByTitle('Stop this session').querySelector('svg')?.getAttribute('aria-hidden')).toBe('true')
+  expect(terminals[0].keyHandler?.(new KeyboardEvent('keydown', { key: 'a' }))).toBe(true)
   terminals[0].input('hello'); expect(input).toHaveBeenCalledTimes(1)
   for (const status of ['exited', 'error'] as const) {
     view.rerender(<Provider><TerminalPane {...props} session={{ ...session, status }} /></Provider>)
@@ -77,17 +169,15 @@ it('blocks input for stopped/failed sessions without recreating the terminal, an
     expect(terminals).toHaveLength(1)
   }
   view.rerender(<Provider><TerminalPane {...props} session={{ ...session, generation: 2 }} /></Provider>)
-  expect(terminals).toHaveLength(2)
+  await waitFor(() => expect(terminals).toHaveLength(2))
   terminals[1].input('again'); expect(input).toHaveBeenCalledTimes(2)
   expect(terminals[1].options.disableStdin).toBe(false)
-  expect(imageAddons).toHaveLength(2)
-  expect(imageAddons[0].dispose).toHaveBeenCalledTimes(1)
   view.unmount()
-  expect(imageAddons[1].dispose).toHaveBeenCalledTimes(1)
+  expect(terminals[1].disposed).toBe(true)
 })
 
 
-it.each([true, false])('preserves bottom-follow intent on split resize (at bottom: %s)', async atBottom => {
+it.each([true, false])('preserves reading position on split resize (at bottom: %s)', async atBottom => {
   let resize = () => {}
   vi.stubGlobal('ResizeObserver', class {
     constructor(callback: () => void) { resize = callback }
@@ -101,9 +191,9 @@ it.each([true, false])('preserves bottom-follow intent on split resize (at botto
   render(<Provider><TerminalPane session={session} visible={false} focused={false} onFocus={() => {}} /></Provider>)
   await act(async () => {})
   const term = terminals[0]
-  term.scrollToBottom.mockClear()
   resizePty.mockClear()
   term.buffer.active = { baseY: 1000, viewportY: atBottom ? 1000 : 400 }
+  fitting.ghosttyCols = 40
   fitting.run = terminal => {
     terminal.cols = 40
     terminal.buffer.active.baseY = 2000
@@ -111,7 +201,6 @@ it.each([true, false])('preserves bottom-follow intent on split resize (at botto
   }
   act(() => resize())
   expect(term.buffer.active.viewportY).toBe(atBottom ? 2000 : 400)
-  expect(term.scrollToBottom).toHaveBeenCalledTimes(atBottom ? 1 : 0)
   expect(resizePty).toHaveBeenCalledWith('one', 40, 24)
   // Focus/observer notifications at unchanged dimensions must not redraw the PTY.
   act(() => resize())
