@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { cleanup, render, fireEvent, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, render, fireEvent, screen, waitFor } from '@testing-library/react'
 import type { Session } from '../src/shared/types'
 const mounts = vi.hoisted(() => ({ count: 0 }))
 vi.mock('../src/renderer/src/TerminalPane', () => ({ TerminalPane: ({ session, visible }: { session: Session; visible: boolean }) => {
@@ -15,7 +15,31 @@ beforeEach(() => {
   window.piPlugin = { status: async () => ({ installed: true }) } as any
   window.plugins = { status: async () => ({ installed: true }) } as any
 })
-afterEach(() => { cleanup(); vi.unstubAllGlobals() })
+afterEach(() => { cleanup(); delete window.shumoraWindow; vi.unstubAllGlobals() })
+
+it('keeps window controls available across pages and follows the native maximize state', async () => {
+  window.workspace = { list: async () => [], folder: async () => '/tmp', onEvent: () => () => {} } as any
+  const minimize = vi.fn(async () => {})
+  const toggleMaximize = vi.fn(async () => {})
+  const close = vi.fn(async () => {})
+  let change!: (maximized: boolean) => void
+  const unsubscribe = vi.fn()
+  window.shumoraWindow = { minimize, toggleMaximize, close, isMaximized: async () => false, onMaximizedChange: listener => { change = listener; return unsubscribe } }
+  const view = render(<Provider><App /></Provider>)
+  const minimizeButton = await screen.findByRole('button', { name: 'Minimize window' })
+  fireEvent.click(minimizeButton)
+  fireEvent.click(screen.getByRole('button', { name: 'Maximize window' }))
+  expect(minimize).toHaveBeenCalledOnce()
+  expect(toggleMaximize).toHaveBeenCalledOnce()
+  act(() => change(true))
+  expect(screen.getByRole('button', { name: 'Restore window' })).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
+  expect(screen.getByRole('button', { name: 'Minimize window' })).toBe(minimizeButton)
+  fireEvent.click(screen.getByRole('button', { name: 'Close window' }))
+  expect(close).toHaveBeenCalledOnce()
+  view.unmount()
+  expect(unsubscribe).toHaveBeenCalledOnce()
+})
 it('preserves terminal mounts when splitting, moving tabs and merging groups', async () => {
   const list: Session[] = [1, 2, 3].map(n => ({ id: String(n), name: `Pi ${n}`, cwd: '/tmp', agent: 'pi', status: 'running', generation: 1 }))
   window.workspace = { list: async () => list, folder: async () => '/tmp', onEvent: () => () => {} } as any
@@ -30,6 +54,11 @@ it('preserves terminal mounts when splitting, moving tabs and merging groups', a
   expect(splitDown.getAttribute('title')).toBe('Split down')
   expect(splitRight.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true')
   expect(screen.getByRole('group', { name: 'Terminal layout' }).contains(splitRight)).toBe(true)
+  for (const name of ['New session in group 1', 'New session options in group 1']) {
+    const action = screen.getByRole('button', { name })
+    expect(action.classList.contains('layout-icon-button')).toBe(true)
+    expect(action.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true')
+  }
   fireEvent.click(splitRight)
   const merge = screen.getByRole('button', { name: 'Merge groups' })
   expect(merge.textContent).toBe('')
