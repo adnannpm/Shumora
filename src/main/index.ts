@@ -170,6 +170,13 @@ function sessionCwd(id: unknown) {
 function registerIPC() {
   const toolCache = new ToolCache(homedir(), process.env.XDG_CACHE_HOME || join(homedir(), '.cache'))
   const handlers: Record<string, (...args: any[]) => unknown> = {
+    'window:minimize': () => { window?.minimize() },
+    'window:toggle-maximize': () => {
+      if (window?.isMaximized()) window.unmaximize()
+      else window?.maximize()
+    },
+    'window:close': () => { window?.close() },
+    'window:is-maximized': () => window?.isMaximized() ?? false,
     'terminal-agent:status': () => terminalAgent!.status(),
     'terminal-agent:select': agent => terminalAgent!.select(agent),
     'tool-cache:scan': () => toolCache.scan(),
@@ -343,6 +350,7 @@ function createWindow() {
   window = new BrowserWindow({
     width: 1360, height: 860, minWidth: 800, minHeight: 540,
     title: 'Shumora', backgroundColor: '#ffffff', autoHideMenuBar: true,
+    frame: process.platform !== 'linux',
     icon: join(__dirname, '../../resources/icons', process.platform === 'win32' ? 'icon.ico' : 'icon.png'),
     webPreferences: { preload: join(__dirname, '../preload/index.js'), nodeIntegration: false, contextIsolation: true, sandbox: true }
   })
@@ -368,6 +376,14 @@ function createWindow() {
     })
     if (choice === 1) { closing = true; sessions.dispose(); window?.close() }
   })
+  const appWindow = window
+  const sendMaximizedState = () => {
+    if (!appWindow.webContents.isDestroyed()) appWindow.webContents.send('window:maximized', appWindow.isMaximized())
+  }
+  if (process.platform === 'linux') {
+    appWindow.on('maximize', sendMaximizedState)
+    appWindow.on('unmaximize', sendMaximizedState)
+  }
   window.on('closed', () => { window = undefined })
   if (process.env.ELECTRON_RENDERER_URL) void window.loadURL(process.env.ELECTRON_RENDERER_URL)
   else void window.loadFile(join(__dirname, '../renderer/index.html'))
