@@ -9,7 +9,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex, Weak,
-        mpsc::{self, Receiver, Sender, SyncSender, TrySendError},
+        mpsc::{self, Receiver, SyncSender, TrySendError},
     },
     thread,
     time::Duration,
@@ -62,7 +62,7 @@ impl Agent {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Status {
     Running,
@@ -70,7 +70,7 @@ pub enum Status {
     Error,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Session {
     pub id: String,
@@ -85,14 +85,14 @@ pub struct Session {
     pub exit_code: Option<u32>,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Snapshot {
     pub session: Session,
     pub output: String,
     pub seq: u64,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
 pub enum Event {
     State {
@@ -137,7 +137,7 @@ struct Entry {
 #[derive(Default)]
 struct State {
     entries: Vec<Entry>,
-    listeners: Vec<Sender<Event>>,
+    listeners: Vec<SyncSender<Event>>,
     next_names: std::collections::HashMap<Agent, u64>,
 }
 impl State {
@@ -188,9 +188,12 @@ impl Sessions {
         }
     }
     pub fn subscribe(&self) -> Receiver<Event> {
-        let (sender, receiver) = mpsc::channel();
+        let (sender, receiver) = mpsc::sync_channel(64);
         self.state.lock().unwrap().listeners.push(sender);
         receiver
+    }
+    pub(crate) fn disconnect_listeners(&self) {
+        self.state.lock().unwrap().listeners.clear();
     }
     pub fn list(&self) -> Vec<Session> {
         self.state
