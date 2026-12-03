@@ -37,9 +37,23 @@ def main_window(ui, screen):
     return until("Shumora window", find)
 
 
+def web_button(name):
+    for app in pyatspi.Registry.getDesktop(0):
+        if app.name == "shumora-tauri":
+            match = pyatspi.findDescendant(app, lambda node:
+                node.getRole() == pyatspi.ROLE_PUSH_BUTTON and node.name == name
+                and node.getState().contains(pyatspi.STATE_SHOWING))
+            if match:
+                return match
+
+
 def close_window(ui, screen, window, choice):
-    # Issue the same close request as Alt+F4 via the test display's window manager.
-    subprocess.run(["wmctrl", "-ic", hex(window.id)], check=True)
+    if choice == "Close window":
+        button = until("workspace title bar", lambda: web_button("Close window"))
+        assert button.queryAction().doAction(0), "Could not activate the title bar Close window button"
+    else:
+        # Cover the native window manager close request as well.
+        subprocess.run(["wmctrl", "-ic", hex(window.id)], check=True)
     dialog_window = until("native close dialog", lambda: named_window(screen, "Close Shumora[?]", ui.pid))
     print(f"Native close dialog opened for {choice}", flush=True)
 
@@ -95,6 +109,11 @@ exit $?
     ui = subprocess.Popen([binary], env=env)
     try:
         window = main_window(ui, screen)
+        # A fresh desktop profile shows release notes over the terminal. Dismiss
+        # them through the real UI before exercising the title bar or typing.
+        welcome = until("release notes acknowledgement", lambda: web_button("Got it"))
+        assert welcome.queryAction().doAction(0)
+        until("dismissed release notes", lambda: web_button("Got it") is None)
         until("foreground PTY job", lambda: job_pids.exists() and job_pids.stat().st_size)
         shell_pid = int(shell_pids.read_text())
         job_pid = int(job_pids.read_text())
@@ -137,19 +156,9 @@ exit $?
         print(f"Window exited and reopened with shell {shell_pid} and job {job_pid}; Quit stopped both.")
     except Exception:
         subprocess.run(["wmctrl", "-lpG"], check=False)
-        screenshot = root / "failure.png"
-        subprocess.run(["import", "-window", "root", str(screenshot)], timeout=10, check=False)
-        if screenshot.exists():
-            subprocess.run(["tesseract", str(screenshot), "stdout"], timeout=10, check=False)
-        print("Accessibility tree:", flush=True)
-        def describe(node, depth=0):
-            if depth >= 14:
-                return
-            print(" " * depth, node.getRoleName(), repr(node.name)[:120], flush=True)
-            for child in list(node)[:65]:
-                describe(child, depth + 1)
-        for app in pyatspi.Registry.getDesktop(0):
-            describe(app)
+        print("Accessible windows:",
+              [(app.name, [(w.name, w.getRoleName()) for w in app])
+               for app in pyatspi.Registry.getDesktop(0)], flush=True)
         raise
     finally:
         if ui.poll() is None:

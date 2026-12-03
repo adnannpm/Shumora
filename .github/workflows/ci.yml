@@ -32,7 +32,7 @@ jobs:
           cache: npm
       - uses: dtolnay/rust-toolchain@stable
       - name: Install Linux Tauri development libraries
-        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev libsqlite3-dev libssl-dev xdg-utils xvfb xauth xdotool python3-xlib python3-pyatspi at-spi2-core openbox wmctrl imagemagick tesseract-ocr
+        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev libsqlite3-dev libssl-dev xdg-utils xvfb xauth xdotool python3-xlib python3-pyatspi at-spi2-core openbox wmctrl
       - run: npm ci
       - run: npm test
       - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
