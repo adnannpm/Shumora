@@ -136,20 +136,20 @@ exit $?
               lambda: all(ended(pid) for pid in (owner, shell_pid, job_pid)))
         print(f"Window exited and reopened with shell {shell_pid} and job {job_pid}; Quit stopped both.")
     except Exception:
-        subprocess.run(["xwininfo", "-root", "-tree"], check=False)
+        subprocess.run(["wmctrl", "-lpG"], check=False)
+        screenshot = root / "failure.png"
+        subprocess.run(["import", "-window", "root", str(screenshot)], timeout=10, check=False)
+        if screenshot.exists():
+            subprocess.run(["tesseract", str(screenshot), "stdout"], timeout=10, check=False)
         print("Accessibility tree:", flush=True)
         def describe(node, depth=0):
-            if depth >= 10:
+            if depth >= 14:
                 return
             print(" " * depth, node.getRoleName(), repr(node.name)[:120], flush=True)
             for child in list(node)[:65]:
                 describe(child, depth + 1)
         for app in pyatspi.Registry.getDesktop(0):
             describe(app)
-        screenshot = root / "failure.png"
-        subprocess.run(["import", "-window", "root", str(screenshot)], timeout=10, check=False)
-        if screenshot.exists():
-            subprocess.run(["tesseract", str(screenshot), "stdout"], timeout=10, check=False)
         raise
     finally:
         if ui.poll() is None:
