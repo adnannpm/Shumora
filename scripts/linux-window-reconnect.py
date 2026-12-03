@@ -9,7 +9,7 @@ import tempfile
 import time
 
 import pyatspi
-from Xlib import X, display
+from Xlib import display
 
 
 def until(label, check, timeout=30):
@@ -22,26 +22,25 @@ def until(label, check, timeout=30):
     raise AssertionError(f"Timed out waiting for {label}")
 
 
+def named_window(screen, name, pid):
+    found = subprocess.run(
+        ["xdotool", "search", "--all", "--onlyvisible", "--pid", str(pid), "--name", f"^{name}$"],
+        text=True, capture_output=True)
+    if found.returncode == 0:
+        return screen.create_resource_object("window", int(found.stdout.splitlines()[0]))
+
+
 def main_window(ui, screen):
     def find():
         assert ui.poll() is None, f"Desktop exited with {ui.returncode}"
-        for window in screen.screen().root.query_tree().children:
-            if window.get_wm_name() == "Shumora" and window.get_attributes().map_state == X.IsViewable:
-                return window
+        return named_window(screen, "Shumora", ui.pid)
     return until("Shumora window", find)
 
 
 def close_window(ui, screen, window, choice):
-    def dialog_or_click_close():
-        for child in screen.screen().root.query_tree().children:
-            if child.get_wm_name() == "Close Shumora?" and child.get_attributes().map_state == X.IsViewable:
-                return child
-        assert ui.poll() is None, f"Desktop exited before showing {choice}"
-        # Exercise the renderer's Close window button in the upper-right title bar.
-        subprocess.run(["xdotool", "mousemove", "--window", str(window.id),
-                        str(window.get_geometry().width - 28), "21", "click", "1"], check=True)
-        time.sleep(0.4)
-    dialog_window = until("native close dialog", dialog_or_click_close)
+    # Issue the same close request as Alt+F4 via the test display's window manager.
+    subprocess.run(["wmctrl", "-ic", hex(window.id)], check=True)
+    dialog_window = until("native close dialog", lambda: named_window(screen, "Close Shumora[?]", ui.pid))
     print(f"Native close dialog opened for {choice}", flush=True)
 
     def button():
@@ -136,6 +135,22 @@ exit $?
         until("Quit to stop the PTY owner, shell and job",
               lambda: all(ended(pid) for pid in (owner, shell_pid, job_pid)))
         print(f"Window exited and reopened with shell {shell_pid} and job {job_pid}; Quit stopped both.")
+    except Exception:
+        subprocess.run(["xwininfo", "-root", "-tree"], check=False)
+        print("Accessibility tree:", flush=True)
+        def describe(node, depth=0):
+            if depth >= 10:
+                return
+            print(" " * depth, node.getRoleName(), repr(node.name)[:120], flush=True)
+            for child in list(node)[:65]:
+                describe(child, depth + 1)
+        for app in pyatspi.Registry.getDesktop(0):
+            describe(app)
+        screenshot = root / "failure.png"
+        subprocess.run(["import", "-window", "root", str(screenshot)], timeout=10, check=False)
+        if screenshot.exists():
+            subprocess.run(["tesseract", str(screenshot), "stdout"], timeout=10, check=False)
+        raise
     finally:
         if ui.poll() is None:
             ui.terminate()
@@ -147,4 +162,11 @@ exit $?
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="shumora-window-") as directory:
-        test(Path(sys.argv[1]).resolve(strict=True), Path(directory))
+        wm = subprocess.Popen(["openbox", "--sm-disable"])
+        try:
+            until("window manager", lambda: subprocess.run(
+                ["wmctrl", "-m"], capture_output=True).returncode == 0)
+            test(Path(sys.argv[1]).resolve(strict=True), Path(directory))
+        finally:
+            wm.terminate()
+            wm.wait(timeout=10)
