@@ -1,9 +1,8 @@
 import { expect, it } from 'vitest'
-import { readFileSync } from 'node:fs'
+import config from '../src-tauri/tauri.conf.json'
 
 it('permits terminal WebAssembly without permitting JavaScript eval or remote scripts', () => {
-  const html = readFileSync(new URL('../src/renderer/index.html', import.meta.url), 'utf8')
-  const script = /script-src ([^;]+)/.exec(html)![1]
+  const script = /script-src ([^;]+)/.exec(config.app.security.csp)![1]
   expect(script.split(' ')).toContain("'wasm-unsafe-eval'")
   expect(script.split(' ')).toContain("'self'")
   expect(script.split(' ')).not.toContain("'unsafe-eval'")

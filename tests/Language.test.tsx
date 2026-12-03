@@ -13,7 +13,7 @@ import { MeetingRoom } from '../src/renderer/src/MeetingRoom'
 import { Packages } from '../src/renderer/src/Packages'
 vi.mock('../src/renderer/src/TerminalPane', () => ({ TerminalPane: () => <div>Raw AI terminal output</div> }))
 function UI() {
-  return <Provider><Sidebar page="settings" onPage={() => {}} collapsed={false} onToggle={() => {}} routerInstalled={false} /><Settings /><MeetingRoom sessions={[]} /></Provider>
+  return <Provider><Sidebar page="settings" onPage={() => {}} collapsed={false} onCollapsedChange={() => {}} routerInstalled={false} /><Settings /><MeetingRoom sessions={[]} /></Provider>
 }
 beforeEach(() => {
   Object.defineProperty(window, 'localStorage', { configurable: true, value: new JSDOM('', { url: 'https://shumora.test' }).window.localStorage })

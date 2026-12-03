@@ -23,6 +23,17 @@ it('switches and persists app theme, restores it on remount, and keeps terminal 
   fireEvent.click(screen.getByRole('button', { name: 'About & Updates' }))
   expect(screen.getByRole('heading', { name: 'About & Updates' })).toBeTruthy()
 })
+it('shows supported Tauri settings without offering unported notifications or updates', () => {
+  render(<Provider><Settings tauriPreview /></Provider>)
+  expect(screen.getByRole('radio', { name: 'Dark' })).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Workspace' }))
+  expect(screen.getByRole('button', { name: 'Check now' })).toBeTruthy()
+  expect(screen.queryByRole('checkbox', { name: 'Agent notifications' })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Storage' }))
+  expect(screen.getByRole('heading', { name: 'Safe-to-clean cache' })).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'About & Updates' }))
+  expect(screen.getByText('Automatic updates are not available yet.')).toBeTruthy()
+})
 it('groups settings into consistent pages including Storage with troubleshooting inside Workspace', () => {
   const view = render(<Provider><Settings /></Provider>)
   const nav = screen.getByRole('navigation', { name: 'Settings sections' })

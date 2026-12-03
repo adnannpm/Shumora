@@ -9,7 +9,7 @@ import { PackagePreview } from './PackagePreview'
 // Standalone top-level package detail page, matching the plugin detail shell
 // (RouterDetails): back-arrow toolbar, refresh icon, persistent action footer.
 // Rendered outside the Library tabs so no Library heading or tab list shows above it.
-export function PackageDetails({ item, onBack }: { item: PiPackage; onBack: () => void }) {
+export function PackageDetails({ item, onBack, browseOnly = false }: { item: PiPackage; onBack: () => void; browseOnly?: boolean }) {
   const { t } = useLanguage()
   const [installation, setInstallation] = useState<PackageInstallation>()
   const [checking, setChecking] = useState(false)
@@ -67,7 +67,12 @@ export function PackageDetails({ item, onBack }: { item: PiPackage; onBack: () =
     catch { setNotice('Could not copy output') }
   }
   async function copy() {
-    try { await navigator.clipboard.writeText(`pi install npm:${item.name}@${item.version}`); setNotice('Install command copied') }
+    try {
+      const command = `pi install npm:${item.name}@${item.version}`
+      if (window.appClipboard) await window.appClipboard.writeText(command)
+      else await navigator.clipboard.writeText(command)
+      setNotice('Install command copied')
+    }
     catch { setNotice('Could not copy command') }
   }
   async function install() {
@@ -112,19 +117,20 @@ export function PackageDetails({ item, onBack }: { item: PiPackage; onBack: () =
       {notice && <p role="status">{t(notice)}</p>}
       {error && <p className="plugin-error" role="alert">{t(error)}</p>}
       <p className="settings-note">{t("Pi scope: this adds the package to your personal Pi configuration, not the system npm global installation. Restart your Pi sessions to load it. Packages are third-party code; a gallery listing is not a security endorsement.")}</p>
-      <section className="plugin-output" aria-label={t("Package installation output")}>
+      {browseOnly && <p className="settings-note">Use the copied command in Pi to install this package. In-app installation is not available yet.</p>}
+      {!browseOnly && <section className="plugin-output" aria-label={t("Package installation output")}>
         <div className="plugin-output-header"><strong>{t("Package Installation Output")}</strong><span className={`plugin-output-status ${operation.status}`} role="status">{{ idle: t("Ready"), running: t("Running"), success: t("Success"), failed: t("Failed") }[operation.status]}</span><Button size="xs" variant="ghost" disabled={!operation.output} onClick={() => void copyLog()}>{t("Copy log")}</Button><Button size="xs" variant="ghost" aria-expanded={logsOpen} onClick={() => setLogsOpen(value => !value)}>{logsOpen ? t("Hide output") : t("Show output")}</Button></div>
         <div className="plugin-output-body" hidden={!logsOpen}>
           <pre ref={outputRef} className="plugin-output-log" role="log" tabIndex={0} onScroll={event => { const el = event.currentTarget; followOutput.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24 }}>{operation.output || t("No package operation yet.")}</pre>
         </div>
-      </section>
+      </section>}
     </div>
     <footer className="plugin-detail-footer" aria-label={t("Package actions")}>
       <span className="plugin-action-status" role="status">{checking ? t("Checking installation…") : installation?.installed ? t("Installed · {version} · Personal Pi scope", { version: installation.installedVersion || "" }) : installation?.configured ? t("Configured · installation missing · Personal Pi scope") : installation ? t("Not installed · Personal Pi scope") : t("Loading installation status…")}</span>
       <div className="plugin-footer-buttons">
         <Button variant="outline" disabled={checking || running} onClick={() => void checkStatus()}>{t("Refresh installation")}</Button>
         <Button variant="outline" disabled={!item.version} onClick={() => void copy()}>{t("Copy install command")}</Button>
-        {checking ? <DataSkeleton label={t("Checking package installation")} shape="button" /> : installation && <>
+        {checking ? <DataSkeleton label={t("Checking package installation")} shape="button" /> : !browseOnly && installation && <>
           {installation.configured && <Button variant="outline" colorPalette="red" disabled={running} onClick={() => setConfirm('uninstall')}>{t("Uninstall")}</Button>}
           {!installation.configured
             ? <Button className="library-primary-action" colorPalette="brand" disabled={!item.version || running} onClick={() => setConfirm('install')}>{t("Install for Pi")}</Button>

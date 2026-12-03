@@ -3,7 +3,7 @@ import { expect, it } from 'vitest'
 import { parse } from 'yaml'
 
 const workflow = (name: string) => parse(readFileSync(new URL(`../.github/workflows/${name}.yml`, import.meta.url), 'utf8'))
-it('validates every release platform before merge, including packaging', () => {
+it('validates the same Tauri Linux target that the release workflow builds', () => {
   const ci = workflow('ci')
   const release = workflow('release')
   expect(ci.jobs.platform.strategy.matrix.include).toEqual(release.jobs.build.strategy.matrix.include)
@@ -12,8 +12,11 @@ it('validates every release platform before merge, including packaging', () => {
   expect(commands).toContain('npm ci')
   expect(commands).toContain('npm test')
   expect(commands).toContain('npm run build')
-  expect(commands).toContain('electron-builder --dir')
-  expect(commands).toContain('--publish never')
+  expect(commands).toContain('cargo test --locked --manifest-path src-tauri/Cargo.toml')
+  const releaseCommands = release.jobs.build.steps.map((step: { run?: string }) => step.run || '').join('\n')
+  expect(releaseCommands).toContain('npm run dist')
+  expect(releaseCommands).toContain('src-tauri/target/release/shumora-tauri')
+  expect(commands + releaseCommands).not.toMatch(/electron-builder|electron-vite/)
   expect(ci.jobs.platform.steps.some((step: { 'continue-on-error'?: boolean }) => step['continue-on-error'])).toBe(false)
 })
 it('keeps a stable verify gate that fails if any platform fails or is cancelled', () => {

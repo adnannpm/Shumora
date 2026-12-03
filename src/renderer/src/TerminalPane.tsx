@@ -1,6 +1,5 @@
 import { useLanguage } from './Language'
 import { useEffect, useRef, useState } from 'react'
-import { Button } from '@chakra-ui/react'
 import { createTerminalEngine, type PaneTerminal } from './terminal-engine'
 import { terminalClipboardHandler } from './terminal-clipboard'
 import type { Session, SessionEvent } from '../../shared/types'
@@ -94,22 +93,12 @@ export function TerminalPane({ session, visible, focused, autoFocusBlocked = fal
     const frame = requestAnimationFrame(() => { fit.current?.(); if (shouldFocus.current) terminal.current?.focus() })
     return () => cancelAnimationFrame(frame)
   }, [visible, focused])
-  async function action(kind: 'stop' | 'restart') {
-    setError('')
-    try { await window.workspace[kind](session.id) } catch (e) { setError(String(e)) }
-  }
-  const runningSession = session.status === 'running'
   return <section className={`terminal-pane dark ${focused ? 'focused' : ''}`} style={{ display: visible ? 'flex' : 'none' }} onPointerDown={onFocus} aria-label={`${session.name} terminal`}>
     <div className="pane-header">
       <div><span className={`status-dot ${session.status}`} /><strong>{session.name}</strong><span className="pane-state">{session.status === 'running' ? t("Running") : session.status === 'error' ? t("Failed") : t("Exited")}</span><span className="pane-cwd" title={session.cwd}>{session.cwd}</span></div>
-      <Button size="xs" variant="ghost" colorPalette={runningSession ? 'red' : 'brand'} onClick={() => void action(runningSession ? 'stop' : 'restart')} title={runningSession ? t('Stop this session') : t('Restart this session')}>
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
-          {runningSession ? <rect x="6" y="6" width="12" height="12" rx="2" /> : <path d="M4 11a8 8 0 1 1 2.3 6M4 5v6h6" />}
-        </svg>{runningSession ? t('Stop') : t('Restart')}
-      </Button>
     </div>
     {(session.error || error) && <div className="terminal-error" role="alert"><strong>{t("Session needs attention")}</strong><p>{session.error || error}</p></div>}
-    {session.status === 'exited' && <div className="exit-note">{t("Process exited")}{session.exitCode !== undefined ? ` (code ${session.exitCode})` : ''}{t(". Restart to begin a new Pi process; this does not resume the previous conversation.")}</div>}
+    {session.status === 'exited' && <div className="exit-note">{t("Process exited")}{session.exitCode !== undefined ? ` (code ${session.exitCode})` : ''}</div>}
     <div className="terminal-host" ref={host} />
     {waitingForOutput && session.status === 'running' && !session.error && !error && <div className="terminal-startup-loading"><span className="terminal-loading-spinner" role="progressbar" aria-label={t('Loading terminal')} /></div>}
   </section>

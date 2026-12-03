@@ -18,7 +18,8 @@ export async function createTerminalEngine(host: HTMLDivElement, cancelled: () =
   const instance = await loadGhostty()
   if (cancelled()) return
   const term = new Terminal({
-    cursorBlink: true, fontSize: 14, fontFamily: '"Cascadia Code", "DejaVu Sans Mono", Consolas, monospace',
+    // Native Ghostty defaults to 12 pt, or 16 CSS pixels at 96 DPI.
+    cursorBlink: true, fontSize: 16, fontFamily: '"JetBrains Mono", monospace',
     scrollback: SCROLLBACK, theme: terminalTheme, ghostty: instance
   })
   const surface = document.createElement('div')

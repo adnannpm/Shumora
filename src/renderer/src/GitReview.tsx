@@ -1,4 +1,5 @@
 import { AppCheckbox } from './AppCheckbox'
+import { RouterAuth } from './RouterAuth'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Button, Dialog, Portal } from '@chakra-ui/react'
 import type { GitBranches, GitCommitSummary, GitDiff, GitDiffArea, GitFileChange, GitPushInfo, GitRepoStatus, Session } from '../../shared/types'
@@ -62,7 +63,7 @@ const lines = (changes: GitFileChange[], key: 'insertions' | 'deletions') =>
   changes.reduce((n, c) => n + (c.stagedStats?.[key] ?? 0) + (c.unstagedStats?.[key] ?? 0), 0)
 
 /** Workspace toolbar control for the focused session's repo: branch switcher plus review dialog. */
-export function GitReviewButton({ sessionId, sessionName, visible, sessions = [] }: { sessionId: string; sessionName?: string; visible: boolean; sessions?: Session[] }) {
+export function GitReviewButton({ sessionId, sessionName, visible, sessions = [], manualGitMessages = false }: { sessionId: string; sessionName?: string; visible: boolean; sessions?: Session[]; manualGitMessages?: boolean }) {
   const [open, setOpen] = useState<'review' | 'branch'>()
   const { status, error, refresh } = useGitStatus(sessionId, visible || !!open)
   if (!status?.isRepo) return <div className="git-control" role="group" aria-label="Source control">
@@ -81,14 +82,14 @@ export function GitReviewButton({ sessionId, sessionName, visible, sessions = []
     <Button size="xs" variant="outline" className={`git-button ${count ? 'dirty' : ''}`} onClick={() => setOpen('review')} title={(count ? `Review ${count} changed file${count === 1 ? '' : 's'}` : 'Working tree clean') + scope}>
       {count > 0 ? <span className="git-count">{count} · <span className="git-plus">+{lines(status.changes, 'insertions')}</span> <span className="git-minus">−{lines(status.changes, 'deletions')}</span></span> : <span className="git-clean">clean</span>}
     </Button>
-    {open === 'review' && <GitReviewDialog sessionId={sessionId} status={status} error={error} refresh={refresh} onClose={() => setOpen(undefined)} />}
+    {open === 'review' && <GitReviewDialog manualGitMessages={manualGitMessages} sessionId={sessionId} status={status} error={error} refresh={refresh} onClose={() => setOpen(undefined)} />}
     {open === 'branch' && <BranchDialog sessionId={sessionId} status={status} others={sessionsInRepo(sessions, status.root, sessionId)} self={sessions.find((s) => s.id === sessionId)} refresh={refresh} onClose={() => setOpen(undefined)} />}
   </div>
 }
 
 interface Selection { path: string; area: GitDiffArea }
 
-function GitReviewDialog({ sessionId, status, error, refresh, onClose }: { sessionId: string; status: GitRepoStatus; error: string; refresh: () => Promise<void>; onClose: () => void }) {
+function GitReviewDialog({ sessionId, status, error, refresh, onClose, manualGitMessages }: { sessionId: string; status: GitRepoStatus; error: string; refresh: () => Promise<void>; onClose: () => void; manualGitMessages: boolean }) {
   const staged = status.changes.filter((c) => c.staged)
   const unstaged = status.changes.filter((c) => c.unstaged)
   const [selected, setSelected] = useState<Selection>()
@@ -182,6 +183,7 @@ function GitReviewDialog({ sessionId, status, error, refresh, onClose }: { sessi
         </div>
       </Dialog.Header>
       <Dialog.Body className="git-review-body">
+        {manualGitMessages && <p className="git-note">AI commit messages are not available in the Tauri preview yet.</p>}
         {(error || actionError) && <div className="terminal-error" role="alert">{error || actionError}</div>}
         <div className="git-layout">
           <div className="git-sidebar">
@@ -248,11 +250,12 @@ function GitReviewDialog({ sessionId, status, error, refresh, onClose }: { sessi
               />
               {status.truncated && <p className="git-note">Showing the first {status.changes.length} files.</p>}
             </div>
-            <CommitBox sessionId={sessionId} stagedCount={staged.length} blocked={status.changes.some((c) => c.status === 'conflicted')} refresh={refresh} />
+            <CommitBox manualOnly={manualGitMessages} sessionId={sessionId} stagedCount={staged.length} blocked={status.changes.some((c) => c.status === 'conflicted')} refresh={refresh} />
           </div>
           {!change || !current ? <div className="git-empty">Working tree clean. No changes to review.</div> : <section className="git-diff" aria-label={`Diff of ${current.path}`}>
             <div className="git-diff-toolbar">
               <span className="git-path" title={current.path}>{change.oldPath && current.area === 'staged' ? `${change.oldPath} → ` : ''}{current.path}</span>
+              {current.area === 'unstaged' && change.status !== 'conflicted' && <Button size="xs" variant="ghost" disabled={busy} onClick={() => setConfirm(change)}>Discard changes</Button>}
             </div>
             <DiffView diff={diff?.path === current.path && diff.area === current.area ? diff : undefined} area={current.area} conflicted={change.status === 'conflicted'} />
           </section>}
@@ -341,9 +344,11 @@ function FileSection({
   </section>
 }
 
-function CommitBox({ sessionId, stagedCount, blocked, refresh }: { sessionId: string; stagedCount: number; blocked: boolean; refresh: () => Promise<void> }) {
+function CommitBox({ sessionId, stagedCount, blocked, refresh, manualOnly }: { sessionId: string; stagedCount: number; blocked: boolean; refresh: () => Promise<void>; manualOnly: boolean }) {
   const [message, setMessage] = useState('')
   const [models, setModels] = useState<string[]>()
+  const [authRevision, setAuthRevision] = useState(0)
+  const auth = window.workspace.routerAuth
   const [model, setModel] = useState(() => { try { return window.localStorage.getItem(MODEL_KEY) ?? '' } catch { return '' } })
   const [modelError, setModelError] = useState('')
   const [state, setState] = useState<'idle' | 'generating' | 'committing'>('idle')
@@ -351,11 +356,12 @@ function CommitBox({ sessionId, stagedCount, blocked, refresh }: { sessionId: st
   const [notice, setNotice] = useState('')
 
   useEffect(() => {
+    if (manualOnly) return
     let alive = true
     window.workspace.gitCommitModels().then((list) => { if (alive) { setModels(list); setModelError(list.length ? '' : 'No models available in 9router.') } })
       .catch((e) => { if (alive) { setModels([]); setModelError(e instanceof Error ? e.message : String(e)) } })
     return () => { alive = false }
-  }, [])
+  }, [manualOnly, authRevision])
   const chosen = models?.includes(model) ? model : models?.[0] ?? ''
   function pick(value: string) {
     setModel(value)
@@ -375,17 +381,18 @@ function CommitBox({ sessionId, stagedCount, blocked, refresh }: { sessionId: st
   return <form className="git-commit" aria-label="Commit" onSubmit={(e) => { e.preventDefault(); if (idle && stagedCount && message.trim() && !blocked) void commit() }}>
     <textarea aria-label="Commit message" placeholder={stagedCount ? 'Commit message' : 'git add files to commit'} value={message} rows={3} maxLength={10_000} disabled={!idle}
       onChange={(e) => setMessage(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); e.currentTarget.form?.requestSubmit() } }} />
-    <div className="git-commit-row">
+    {!manualOnly && auth && <RouterAuth api={auth} onChange={() => setAuthRevision(revision => revision + 1)} />}
+    {!manualOnly && <div className="git-commit-row">
       <select aria-label="Model for commit messages" value={chosen} disabled={!idle || !models?.length} onChange={(e) => pick(e.target.value)} title={modelError || 'Model used to write the message'}>
         {!models ? <option value="">Loading models…</option> : !models.length ? <option value="">9router unavailable</option> : models.map((m) => <option key={m} value={m}>{m}</option>)}
       </select>
       <Button size="xs" variant="outline" type="button" loading={state === 'generating'} disabled={!idle || !stagedCount || !chosen} onClick={() => void generate()}
         title={modelError || (stagedCount ? 'Write a message from the staged diff in this repository\'s style' : 'git add files first')}>Generate</Button>
-    </div>
+    </div>}
     <Button size="sm" className="git-action-primary" type="submit" width="full" loading={state === 'committing'} disabled={!idle || !stagedCount || !message.trim() || blocked}>
       git commit{stagedCount ? ` (${stagedCount} file${stagedCount === 1 ? '' : 's'})` : ''}
     </Button>
-    <p className="git-hint">{modelError ? modelError : 'Generate creates a commit message from staged changes via 9router. Ctrl+Enter runs git commit.'}</p>
+    <p className="git-hint">{manualOnly ? 'Ctrl+Enter runs git commit.' : modelError || 'Generate creates a commit message from staged changes via 9router. Ctrl+Enter runs git commit.'}</p>
     {error && <p className="git-commit-error" role="alert">{error}</p>}
     {notice && <p className="git-commit-notice" role="status">{notice}</p>}
   </form>
