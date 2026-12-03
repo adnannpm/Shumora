@@ -1,5 +1,5 @@
 import { useLanguage } from './Language'
-import { lazy, Suspense, useEffect, useReducer, useRef, useState, type CSSProperties } from 'react'
+import { lazy, Suspense, useEffect, useEffectEvent, useReducer, useRef, useState, type CSSProperties } from 'react'
 import { Button, Dialog, Menu, Portal } from '@chakra-ui/react'
 import type { Session } from '../../shared/types'
 import { TERMINAL_AGENTS, TERMINAL_AGENT_LABELS, type LaunchHarness, type TerminalAgentState } from '../../shared/terminal-agent'
@@ -22,6 +22,7 @@ import { initialLayout, layoutRects, type Layout, type LayoutAction } from './la
 import { initialSpaces, spacesKey, spacesReducer } from './terminal-spaces'
 import { SpaceSidebar } from './SpaceSidebar'
 import { HarnessIcon } from './HarnessIcon'
+import { getWorkspaceShortcut, loadWorkspaceShortcuts, saveWorkspaceShortcuts, workspaceActions, workspaceShortcutTarget, type WorkspaceShortcuts } from './workspace-shortcuts'
 
 export default function App({ tauriPreview = false }: { tauriPreview?: boolean } = {}) {
   const { t } = useLanguage()
@@ -33,6 +34,11 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
     void window.workspace?.setNotificationsEnabled?.(enabled).catch(() => {})
   }, [])
   const [page, setPage] = useState<Page>('workspace')
+  const [shortcuts, setShortcuts] = useState(loadWorkspaceShortcuts)
+  function changeShortcuts(bindings: WorkspaceShortcuts) {
+    saveWorkspaceShortcuts(bindings)
+    setShortcuts(bindings)
+  }
   const [updatesRequest, setUpdatesRequest] = useState(0)
   const [findSkills, setFindSkills] = useState(false)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
@@ -291,6 +297,49 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
     if (layout.groups[layout.focused].ids.length === 1) { requestSession(layout.focused, orientation); return }
     dispatch({ type: 'split', orientation })
   }
+  const onWorkspaceShortcut = useEffectEvent((event: KeyboardEvent) => {
+    if (page !== 'workspace' || !workspaceLoaded || !activeSpace || tabMenu || launcherGroup !== null || renaming || event.defaultPrevented) return
+    const shortcut = getWorkspaceShortcut(event)
+    const action = shortcut && workspaceActions.find(candidate => shortcuts[candidate] === shortcut)
+    if (!action || !workspaceShortcutTarget(event)) return
+
+    // Capture before Ghostty can forward the key to the PTY.
+    event.preventDefault()
+    event.stopPropagation()
+    if (event.repeat) return
+    const group = layout.focused
+    switch (action) {
+      case 'nextTab':
+      case 'previousTab': {
+        const { ids, active } = layout.groups[group]
+        if (ids.length < 2) return
+        const offset = action === 'nextTab' ? 1 : -1
+        const id = ids[(ids.indexOf(active) + offset + ids.length) % ids.length]
+        dispatch({ type: 'select', group, id })
+        break
+      }
+      case 'nextPane':
+      case 'previousPane': {
+        const count = layout.groups.length
+        if (count < 2) return
+        const offset = action === 'nextPane' ? 1 : -1
+        dispatch({ type: 'focus', group: (group + offset + count) % count })
+        break
+      }
+      case 'newTab':
+        if (!busy) requestSession()
+        break
+      case 'splitRight':
+      case 'splitDown':
+        if (!busy) doSplit(action === 'splitRight' ? 'right' : 'down')
+        break
+    }
+  })
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => onWorkspaceShortcut(event)
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => window.removeEventListener('keydown', onKeyDown, true)
+  }, [])
   const { panes, separators } = layoutRects(layout.tree)
   function position(index: number, row: number): CSSProperties {
     const rect = panes[index] || panes[0]
@@ -442,7 +491,7 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
       <MeetingRoom sessions={sessions} active={page === 'meeting'} />
     </div>
     <UpdateNotification onView={() => { setUpdatesRequest(value => value + 1); setPage('settings') }} />
-    {page === 'settings' && <Settings updatesRequest={updatesRequest} tauriPreview={tauriPreview} />}
+    {page === 'settings' && <Settings updatesRequest={updatesRequest} tauriPreview={tauriPreview} workspaceShortcuts={{ bindings: shortcuts, onChange: changeShortcuts }} />}
     <SkillSuggestion onFind={() => { setFindSkills(true); setPage('library') }} />
     <PageBoundary key={page}><Suspense fallback={<main className="library-page page-skeleton flex min-w-0 flex-1 flex-col" aria-busy="true">
       <header className="toolbar"><h1>{t(page === '9router' ? '9router' : 'Library')}</h1></header>

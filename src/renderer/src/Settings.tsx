@@ -8,12 +8,13 @@ import { useAppearance } from './Appearance'
 import { Updates } from './Updates'
 import { Diagnostics } from './Diagnostics'
 import { CouncilRolesSettings } from './CouncilRoles'
+import { WorkspaceShortcutSettings, type WorkspaceShortcutSettingsProps } from './WorkspaceShortcutSettings'
 
 const themes = ['light', 'dark', 'auto'] as const
 const themeLabels = { light: 'Light', dark: 'Dark', auto: 'Auto' }
 type Section = 'general' | 'workspace' | 'storage' | 'about'
 const sections = { general: 'General', workspace: 'Workspace', storage: 'Storage', about: 'About & Updates' } as const
-export function Settings({ updatesRequest = 0, tauriPreview = false }: { updatesRequest?: number; tauriPreview?: boolean }) {
+export function Settings({ updatesRequest = 0, tauriPreview = false, workspaceShortcuts }: { updatesRequest?: number; tauriPreview?: boolean; workspaceShortcuts?: WorkspaceShortcutSettingsProps }) {
   const { t, language, setLanguage } = useLanguage()
   const [section, setSection] = useState<Section>(updatesRequest ? 'about' : 'general')
   useEffect(() => { if (updatesRequest) setSection('about') }, [updatesRequest])
@@ -70,6 +71,7 @@ export function Settings({ updatesRequest = 0, tauriPreview = false }: { updates
         {section === 'workspace' && <>
           <h2>{t('Workspace')}</h2><p>{t('Terminal behavior and tools for troubleshooting Pi.')}</p>
           <section className="settings-section"><h3>{t('Terminal')}</h3><dl className="settings-details"><div><dt>{t('Terminal appearance')}</dt><dd>{t('Follow local Ghostty')}</dd></div><div><dt>{t('Runtime')}</dt><dd>{t('System shell')}</dd></div><div><dt>{t('Session behavior')}</dt><dd>{t('Hidden sessions keep running')}</dd></div></dl><p className="settings-note">{t('Shumora reads local Ghostty colors and fonts at startup, or uses its defaults.')}</p></section>
+          {workspaceShortcuts && <WorkspaceShortcutSettings {...workspaceShortcuts} />}
           {!tauriPreview && <section className="settings-section"><div className="settings-row"><div><h3>{t('Agent notifications')}</h3><p>{t('Notify when an agent finishes or fails while Shumora is in the background.')}</p></div><AppCheckbox aria-label={t('Agent notifications')} checked={notifications} onCheckedChange={checked => void changeNotifications(checked)} /></div>{notificationError && <p role="alert">{t('Could not save notification preference.')}</p>}</section>}
           {tauriPreview && <section className="settings-section">
             <h3>Import Electron tabs</h3>
