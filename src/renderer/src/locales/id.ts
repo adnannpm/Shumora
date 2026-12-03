@@ -410,7 +410,7 @@ export const indonesian: Record<string, string> = {
   'Loading folder…': 'Memuat folder…', 'Split right': 'Bagi ke kanan', 'Split down': 'Bagi ke bawah', '+ Split right': '+ Bagi ke kanan', '+ Split down': '+ Bagi ke bawah',
   'New session in split right': 'Sesi baru di bagian kanan', 'New session in split down': 'Sesi baru di bagian bawah', 'Merge groups': 'Gabungkan grup',
   'Dismiss': 'Tutup', 'Rename terminal': 'Ganti nama terminal', 'New session': 'Sesi baru', 'Move active tab to other group': 'Pindahkan tab aktif ke grup lain',
-  'Resize terminal groups': 'Ubah ukuran grup terminal', 'No open sessions': 'Tidak ada sesi terbuka', 'Create a Pi session to start working.': 'Buat sesi Pi untuk mulai bekerja.',
+  'Resize terminal groups': 'Ubah ukuran grup terminal', 'No open sessions': 'Tidak ada sesi terbuka', 'Open a system shell to start working.': 'Buka terminal biasa untuk mulai bekerja.',
   'Single group': 'Satu grup', 'processes running': 'proses berjalan', '· Hidden sessions keep running': '· Sesi tersembunyi tetap berjalan',
   'Cancel': 'Batal', 'Closing…': 'Menutup…', 'Stop and close': 'Hentikan dan tutup',
   'Closing this terminal ends its session and can interrupt running commands.': 'Menutup terminal ini mengakhiri sesi dan dapat menghentikan perintah yang sedang berjalan.',
