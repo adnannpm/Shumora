@@ -9,3 +9,32 @@ export const terminalTheme = {
   brightBlack: '#666666', brightRed: '#d54e53', brightGreen: '#b9ca4a', brightYellow: '#e7c547',
   brightBlue: '#7aa6da', brightMagenta: '#c397d8', brightCyan: '#70c0b1', brightWhite: '#eaeaea'
 } satisfies ITheme
+
+export interface LocalTerminalAppearance {
+  colors: Partial<ITheme>
+  fontFamilies: string[]
+  fontSizePoints?: number | null
+}
+
+export function resolveTerminalAppearance(local?: LocalTerminalAppearance) {
+  const colors = local?.colors
+  const background = colors?.background ?? terminalTheme.background
+  const foreground = colors?.foreground ?? terminalTheme.foreground
+  // Ghostty uses points; Ghostty Web expects CSS pixels.
+  return {
+    theme: {
+      ...terminalTheme, cursor: foreground, cursorAccent: background,
+      selectionBackground: foreground, selectionForeground: background, ...colors
+    },
+    fontSize: Math.round((local?.fontSizePoints ?? 12) * 96 / 72),
+    fontFamily: [...(local?.fontFamilies ?? []), 'JetBrains Mono'].map(name => `"${name}"`).concat('monospace').join(', ')
+  }
+}
+
+let appearance = resolveTerminalAppearance()
+export const getTerminalAppearance = () => appearance
+
+export function applyLocalTerminalAppearance(local: LocalTerminalAppearance) {
+  appearance = resolveTerminalAppearance(local)
+  document.documentElement.style.setProperty('--terminal-background', appearance.theme.background)
+}

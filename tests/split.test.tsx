@@ -54,11 +54,11 @@ it('preserves terminal mounts when splitting, moving tabs and merging groups', a
   expect(splitDown.getAttribute('title')).toBe('Split down')
   expect(splitRight.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true')
   expect(screen.getByRole('group', { name: 'Terminal layout' }).contains(splitRight)).toBe(true)
-  for (const name of ['New session in group 1', 'New session options in group 1']) {
-    const action = screen.getByRole('button', { name })
-    expect(action.classList.contains('layout-icon-button')).toBe(true)
-    expect(action.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true')
-  }
+  const action = screen.getByRole('button', { name: 'New session options in group 1' })
+  expect(action.classList.contains('layout-icon-button')).toBe(true)
+  expect(action.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true')
+  expect(action.closest('.tab-group-bar')?.contains(screen.getByRole('tablist', { name: 'Session group 1' }))).toBe(true)
+  expect(screen.queryByRole('button', { name: 'New session in group 1' })).toBeNull()
   fireEvent.click(splitRight)
   const merge = screen.getByRole('button', { name: 'Merge groups' })
   expect(merge.textContent).toBe('')

@@ -1,6 +1,6 @@
 import { FitAddon, Ghostty, Terminal } from 'ghostty-web'
 import wasmUrl from 'ghostty-web/ghostty-vt.wasm?url'
-import { terminalTheme } from './theme'
+import { getTerminalAppearance } from './theme'
 
 export type PaneTerminal = Terminal
 const SCROLLBACK = 5000
@@ -17,10 +17,9 @@ function loadGhostty() {
 export async function createTerminalEngine(host: HTMLDivElement, cancelled: () => boolean) {
   const instance = await loadGhostty()
   if (cancelled()) return
+  const appearance = getTerminalAppearance()
   const term = new Terminal({
-    // Native Ghostty defaults to 12 pt, or 16 CSS pixels at 96 DPI.
-    cursorBlink: true, fontSize: 16, fontFamily: '"JetBrains Mono", monospace',
-    scrollback: SCROLLBACK, theme: terminalTheme, ghostty: instance
+    ...appearance, cursorBlink: true, scrollback: SCROLLBACK, ghostty: instance
   })
   const surface = document.createElement('div')
   surface.className = 'ghostty-surface'

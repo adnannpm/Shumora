@@ -1,5 +1,6 @@
 import { invoke, Channel } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
+import { applyLocalTerminalAppearance, type LocalTerminalAppearance } from '../theme'
 import type { GitAskPassRequest, SessionEvent, WorkspaceAPI } from '../../../shared/types'
 
 export function createTauriWorkspace(call: typeof invoke) {
@@ -43,6 +44,9 @@ export function createTauriWorkspace(call: typeof invoke) {
 }
 
 export async function installTauriHost() {
+  const dark = window.matchMedia('(prefers-color-scheme: dark)').matches
+  await invoke<LocalTerminalAppearance>('local_terminal_appearance', { dark })
+    .then(applyLocalTerminalAppearance).catch(() => { /* Keep the default appearance. */ })
   const { workspace, dispatch } = createTauriWorkspace(invoke)
   const channel = new Channel<SessionEvent>(dispatch)
   await invoke('session_subscribe', { channel })

@@ -33,7 +33,7 @@ it('resizes by keyboard, clamps the width, and remembers it across collapse and 
 function renderInteractiveSidebar(initiallyCollapsed = false) {
   function InteractiveSidebar() {
     const [collapsed, setCollapsed] = React.useState(initiallyCollapsed)
-    return <Sidebar page="workspace" onPage={() => {}} routerInstalled={false} collapsed={collapsed} onCollapsedChange={setCollapsed} />
+    return <Sidebar page="workspace" onPage={() => {}} routerInstalled={false} collapsed={collapsed} onCollapsedChange={setCollapsed} search={<button>Search terminals</button>} />
   }
   render(<Provider><InteractiveSidebar /></Provider>)
   return screen.getByRole('separator', { name: 'Resize sidebar' })
@@ -62,10 +62,14 @@ it('switches the nav to icons and back before releasing the same drag', () => {
   pointer('pointermove', 100)
   expect(label.getAttribute('aria-hidden')).toBe('true')
   expect(terminals.getAttribute('title')).toBe('Terminals')
+  expect(screen.queryByRole('button', { name: 'Search terminals' })).toBeNull()
+  expect(handle.closest('aside')?.querySelector('header img')).toBeNull()
   expect(screen.getByRole('separator', { name: 'Resize sidebar' })).toBe(handle)
   pointer('pointermove', 210)
   expect(label.getAttribute('aria-hidden')).toBe('false')
   expect(handle.getAttribute('aria-valuenow')).toBe('210')
+  expect(screen.getByRole('button', { name: 'Search terminals' })).toBeTruthy()
+  expect(handle.closest('aside')?.querySelector('header img')).toBeTruthy()
   pointer('lostpointercapture', 210)
   expect(localStorage.getItem('shumora.sidebar-width')).toBe('210')
 })
@@ -122,7 +126,7 @@ it.each([false, true])('keeps Settings in the footer and usable when collapsed i
 it.each([false, true])('keeps the sidebar toggle in the header when collapsed is %s', collapsed => {
   render(<Provider><Sidebar page="workspace" onPage={() => {}} collapsed={collapsed} onCollapsedChange={() => {}} routerInstalled={false} /></Provider>)
   const toggle = screen.getByRole('button', { name: collapsed ? 'Expand sidebar' : 'Collapse sidebar' })
-  expect(toggle.closest('header')?.querySelector('img')).toBeTruthy()
+  expect(Boolean(toggle.closest('header')?.querySelector('img'))).toBe(!collapsed)
   expect(toggle.getAttribute('aria-expanded')).toBe(String(!collapsed))
   expect(screen.getByRole('button', { name: 'Settings' }).closest('footer')).toBeTruthy()
 })

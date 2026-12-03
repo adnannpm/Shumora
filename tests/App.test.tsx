@@ -79,7 +79,58 @@ function setup(count = 1, approved = true, defaultAgent: Session['agent'] = 'pi'
   )
   return api
 }
-it('searches titles and folders from a collapsed sidebar and jumps to the existing terminal in its split', async () => {
+async function launchCli(group: number) {
+  const trigger = screen.getByRole('button', { name: `New session options in group ${group}` })
+  fireEvent.click(trigger)
+  const menu = await waitFor(() => {
+    const element = document.getElementById(trigger.getAttribute('aria-controls')!)
+    expect(element?.getAttribute('data-state')).toBe('open')
+    expect(document.activeElement).toBe(element)
+    return element!
+  })
+  fireEvent.keyDown(menu, { key: 'Home' })
+  await waitFor(() => expect(menu.querySelector('[data-value="shell"]')?.hasAttribute('data-highlighted')).toBe(true))
+  fireEvent.keyDown(menu, { key: 'Enter' })
+}
+
+it('creates a named empty Space and keeps the existing terminal in Default', async () => {
+  const api = setup(1, true, 'shell')
+  await screen.findByRole('tab', { name: 'Pi 1' })
+  fireEvent.click(screen.getByRole('button', { name: 'Terminals' }))
+  expect(screen.getByRole('button', { name: 'Agents' }).getAttribute('aria-pressed')).toBe('true')
+  fireEvent.click(screen.getByRole('button', { name: 'New Space' }))
+  fireEvent.change(await screen.findByRole('textbox', { name: 'Space name' }), { target: { value: 'Frontend' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Create Space' }))
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Frontend' }).getAttribute('aria-pressed')).toBe('true'))
+  expect(screen.queryByRole('tab', { name: 'Pi 1' })).toBeNull()
+  expect(api.create).not.toHaveBeenCalled()
+  await launchCli(1)
+  expect(await screen.findByRole('tab', { name: 'new CLI' })).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Default' }))
+  expect(screen.getByRole('tab', { name: 'Pi 1' })).toBeTruthy()
+  expect(screen.queryByRole('tab', { name: 'new CLI' })).toBeNull()
+  expect(api.close).not.toHaveBeenCalled()
+})
+
+it('starts with empty Agents and launches a detected harness only after selecting a Space', async () => {
+  const api = setup(0)
+  await screen.findByRole('button', { name: 'Open Agents' })
+  fireEvent.click(screen.getByRole('button', { name: 'Open Agents' }))
+  expect(screen.queryByRole('button', { name: 'New session options in group 1' })).toBeNull()
+  expect(api.create).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: 'New Space' }))
+  fireEvent.change(await screen.findByRole('textbox', { name: 'Space name' }), { target: { value: 'Local' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Create Space' }))
+  await screen.findByRole('button', { name: 'Local' })
+  vi.mocked(window.terminalAgent!.status).mockResolvedValue({ active: 'pi', canChange: true, installed: { pi: false, opencode: false }, launchers: ['codex'] })
+  fireEvent.click(screen.getByRole('button', { name: 'New session options in group 1' }))
+  const codex = await screen.findByRole('menuitem', { name: 'Codex' })
+  expect(screen.queryByRole('menuitem', { name: 'Pi' })).toBeNull()
+  await selectMenuItem(codex)
+  await waitFor(() => expect(api.create).toHaveBeenCalledWith('/tmp', 'codex'))
+})
+
+it('hides Search on manual collapse, then finds a terminal by title or folder after expanding', async () => {
   const api = setup()
   const first = await screen.findByRole('tab', { name: 'Pi 1' })
   fireEvent.click(screen.getByRole('button', { name: 'New terminal in folder…' }))
@@ -88,6 +139,8 @@ it('searches titles and folders from a collapsed sidebar and jumps to the existi
   fireEvent.click(first)
   fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
   fireEvent.click(screen.getByRole('button', { name: 'Collapse sidebar' }))
+  expect(screen.queryByRole('button', { name: 'Search terminals' })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Expand sidebar' }))
   fireEvent.click(screen.getByRole('button', { name: 'Search terminals' }))
   await screen.findByRole('dialog', { name: 'Search terminals' })
   const search = screen.getByRole('searchbox', { name: 'Tab title or folder' })
@@ -131,7 +184,7 @@ it('checks on startup and opens About & Updates from the in-app update notificat
 it('opens a shell from the plus button even when the active tab was launched with Pi', async () => {
   const api = setup(1, true, 'shell')
   await screen.findByRole('tab', { name: 'Pi 1' })
-  fireEvent.click(screen.getByRole('button', { name: 'New session in group 1' }))
+  await launchCli(1)
   await screen.findByRole('tab', { name: 'new CLI' })
   expect(api.create).toHaveBeenCalledTimes(1)
   expect(api.create).toHaveBeenCalledWith('/tmp')
@@ -152,7 +205,7 @@ async function selectMenuItem(item: HTMLElement) {
   fireEvent.click(item)
 }
 
-it('opens only Pi and OpenCode and creates in the clicked group folder without changing Settings', async () => {
+it('offers CLI and available harnesses and creates in the clicked group folder without changing Settings', async () => {
   const api = setup()
   await screen.findByRole('tab', { name: 'Pi 1' })
   fireEvent.click(screen.getByRole('button', { name: 'New terminal in folder…' }))
@@ -164,7 +217,7 @@ it('opens only Pi and OpenCode and creates in the clicked group folder without c
   fireEvent.click(trigger)
   const code = await screen.findByRole('menuitem', { name: 'OpenCode' })
   await waitFor(() => expect(code.hasAttribute('data-disabled')).toBe(false))
-  expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual(['Pi', 'OpenCode'])
+  expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual(['CLI', 'Pi', 'OpenCode'])
   await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('menu')))
 
   await selectMenuItem(code)
@@ -175,13 +228,13 @@ it('opens only Pi and OpenCode and creates in the clicked group folder without c
 
   // The clicked group supplies the folder, not the program.
   fireEvent.click(screen.getByRole('tab', { name: 'Pi 1' }))
-  fireEvent.click(screen.getByRole('button', { name: 'New session in group 2' }))
+  await launchCli(2)
   const nextShell = await screen.findByRole('tab', { name: 'Pi 4' })
   expect(api.create).toHaveBeenLastCalledWith('/project')
   expect(nextShell.closest('[role="tablist"]')).toBe(screen.getByRole('tablist', { name: 'Session group 2' }))
 
   fireEvent.click(screen.getByRole('tab', { name: 'Pi 2' }))
-  fireEvent.click(screen.getByRole('button', { name: 'New session in group 2' }))
+  await launchCli(2)
   await screen.findByRole('tab', { name: 'Pi 5' })
   expect(api.create).toHaveBeenLastCalledWith('/project')
   expect(window.terminalAgent!.select).not.toHaveBeenCalled()
@@ -320,7 +373,7 @@ it('shows startup as a tab with workspace navigation and creates in the active g
   expect(screen.getByRole('navigation', { name: 'Main navigation' }).contains(screen.getByRole('button', { name: 'Settings' }))).toBe(true)
   expect(screen.getByRole('button', { name: 'Terminals' }).getAttribute('aria-current')).toBe('page')
   expect(api.create).not.toHaveBeenCalled()
-  fireEvent.click(screen.getByRole('button', { name: 'New session in group 1' }))
+  await launchCli(1)
   await screen.findByRole('tab', { name: 'Pi 2' })
   expect(screen.getByTestId('1').getAttribute('data-visible')).toBe('false')
   expect(screen.getByTestId('2').getAttribute('data-visible')).toBe('true')
@@ -450,7 +503,7 @@ it('shows a text-free spinner immediately while creating a session', async () =>
   await screen.findByRole('tab', { name: 'Pi 1' })
   let complete!: (session: Session) => void
   vi.mocked(api.create).mockImplementationOnce(() => new Promise(resolve => { complete = resolve }))
-  fireEvent.click(screen.getByRole('button', { name: 'New session in group 1' }))
+  await launchCli(1)
   await waitFor(() => expect(screen.getByLabelText('Loading terminal', { selector: '[role="progressbar"]', exact: true }).textContent).toBe(''))
   await act(async () => complete({ id: 'new', name: 'New terminal', cwd: '/tmp', agent: 'pi', status: 'running', generation: 1 }))
   await screen.findByRole('tab', { name: 'New terminal' })
@@ -518,12 +571,12 @@ it('keeps folders per session and inherits the active session folder', async () 
   expect(api.chooseFolder).toHaveBeenCalledWith('/tmp')
   expect(api.create).toHaveBeenLastCalledWith('/project')
   expect(screen.getByTitle('/project')).toBeTruthy()
-  fireEvent.click(screen.getByRole('button', { name: 'New session in group 1' }))
+  await launchCli(1)
   await screen.findByRole('tab', { name: 'Pi 3' })
   expect(api.create).toHaveBeenLastCalledWith('/project')
   fireEvent.click(screen.getByRole('tab', { name: 'Pi 1' }))
   expect(screen.getByTitle('/tmp')).toBeTruthy()
-  fireEvent.click(screen.getByRole('button', { name: 'New session in group 1' }))
+  await launchCli(1)
   await screen.findByRole('tab', { name: 'Pi 4' })
   expect(api.create).toHaveBeenLastCalledWith('/tmp')
   expect(api.restart).not.toHaveBeenCalled(); expect(api.stop).not.toHaveBeenCalled()

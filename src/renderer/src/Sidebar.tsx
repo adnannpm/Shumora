@@ -28,7 +28,7 @@ function NavIcon({ type }: { type: 'terminal' | 'council' | 'router' | 'library'
         : <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M9 4v16m7-11-3 3 3 3" /></>}
   </svg>
 }
-export function Sidebar({ page, onPage, collapsed, onCollapsedChange, routerInstalled, preview = false, search }: { page: Page; onPage: (page: Page) => void; collapsed: boolean; onCollapsedChange: (collapsed: boolean) => void; routerInstalled: boolean; preview?: boolean; search?: ReactNode }) {
+export function Sidebar({ page, onPage, collapsed, onCollapsedChange, routerInstalled, preview = false, search, agents, view = 'menu', onView }: { page: Page; onPage: (page: Page) => void; collapsed: boolean; onCollapsedChange: (collapsed: boolean) => void; routerInstalled: boolean; preview?: boolean; search?: ReactNode; agents?: ReactNode; view?: 'menu' | 'agents'; onView?: (view: 'menu' | 'agents') => void }) {
   const { t } = useLanguage()
   const [width, setWidth] = useState(loadSidebarWidth)
   const [resizing, setResizing] = useState(false)
@@ -40,14 +40,18 @@ export function Sidebar({ page, onPage, collapsed, onCollapsedChange, routerInst
   }, [width, resizing])
   return <aside id="app-sidebar" className={`app-sidebar${collapsed ? ' collapsed' : ''}${resizing ? ' resizing' : ''}`} style={{ width: visibleWidth }} aria-label={t("Main sidebar")}>
     <header className="sidebar-header">
-      <div className="sidebar-brand"><img className="sidebar-logo" src={shumoraLogo} alt="" aria-hidden="true" /><span className="sidebar-label" aria-hidden={collapsed}>{t("Shumora")}</span></div>
+      {!collapsed && <div className="sidebar-brand"><img className="sidebar-logo" src={shumoraLogo} alt="" aria-hidden="true" /><span className="sidebar-label">{t("Shumora")}</span></div>}
       <div className="sidebar-header-actions">
-        {search}
+        {!collapsed && search}
         <Button className="sidebar-header-action" size="xs" variant="ghost" aria-label={collapsed ? t("Expand sidebar") : t("Collapse sidebar")} title={collapsed ? t("Expand sidebar") : t("Collapse sidebar")} aria-expanded={!collapsed} onClick={() => onCollapsedChange(!collapsed)}><span className={`collapse-icon ${collapsed ? 'expanded-direction' : ''}`}><NavIcon type="collapse" /></span></Button>
       </div>
     </header>
     <nav aria-label={t("Main navigation")} className="sidebar-navigation">
-      <div className="sidebar-links">
+      {onView && <div className="sidebar-view-switch" role="group" aria-label={t('Sidebar view')}>
+        <Button size="xs" variant="ghost" aria-label={t('Menu')} title={t('Menu')} aria-pressed={view === 'menu'} onClick={() => onView('menu')}><span aria-hidden="true">☰</span><span className="sidebar-label">{t('Menu')}</span></Button>
+        <Button size="xs" variant="ghost" aria-label={t('Agents')} title={t('Agents')} aria-pressed={view === 'agents'} onClick={() => onView('agents')}><NavIcon type="terminal" /><span className="sidebar-label">{t('Agents')}</span></Button>
+      </div>}
+      {view === 'agents' ? agents : <div className="sidebar-links">
       <div className="sidebar-group" role="group" aria-label={t("Workspace")}><div className="sidebar-group-label" aria-hidden="true">{!collapsed && t("Workspace")}</div>
       <Button variant="ghost" aria-label={t("Terminals")} title={collapsed ? t("Terminals") : undefined} aria-current={page === 'workspace' ? "page" : undefined} onClick={() => onPage('workspace')}><NavIcon type="terminal" /><span className="sidebar-label" aria-hidden={collapsed}>{t("Terminals")}</span></Button>
       <Button disabled={preview} variant="ghost" aria-label={t("Council")} title={collapsed ? t("Council") : undefined} aria-current={page === 'meeting' ? "page" : undefined} onClick={() => onPage('meeting')}><NavIcon type="council" /><span className="sidebar-label" aria-hidden={collapsed}>{t("Council")}</span></Button>
@@ -58,7 +62,7 @@ export function Sidebar({ page, onPage, collapsed, onCollapsedChange, routerInst
       <div className="sidebar-group" role="group" aria-label={t("Manage")}><div className="sidebar-group-label" aria-hidden="true">{!collapsed && t("Manage")}</div>
       <Button variant="ghost" aria-label={t("Library")} title={collapsed ? t("Library") : undefined} aria-current={page === 'library' ? "page" : undefined} onClick={() => onPage('library')}><NavIcon type="library" /><span className="sidebar-label" aria-hidden={collapsed}>{t("Library")}</span></Button>
       </div>
-      </div>
+      </div>}
       <footer className="sidebar-bottom">
         <Button variant="ghost" aria-label={t("Settings")} title={collapsed ? t("Settings") : undefined} aria-current={page === 'settings' ? "page" : undefined} onClick={() => onPage('settings')}><NavIcon type="settings" /><span className="sidebar-label" aria-hidden={collapsed}>{t("Settings")}</span></Button>
       </footer>

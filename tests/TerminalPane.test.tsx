@@ -58,6 +58,7 @@ vi.mock('ghostty-web', () => ({
 }))
 const { TerminalPane } = await import('../src/renderer/src/TerminalPane')
 import { Provider } from '../src/renderer/src/Provider'
+import { applyLocalTerminalAppearance } from '../src/renderer/src/theme'
 afterEach(() => { cleanup(); terminals.length = 0; fitting.run = () => {}; fitting.ghosttyCols = undefined; ghostty.failOpen = false; ghostty.init.mockClear(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
 it('shows an error when WASM fails to load', async () => {
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
@@ -188,6 +189,22 @@ it('requests Ghostty-sized terminal text, preferring JetBrains Mono', async () =
   expect(terminals[0].options.fontFamily).toMatch(/^"JetBrains Mono"/)
 })
 
+
+it('passes imported appearance to the terminal canvas and its outer background', async () => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
+  const session: Session = { id: 'shell', name: 'new CLI', cwd: '/tmp', agent: 'shell', status: 'running', generation: 1 }
+  window.workspace = { snapshot: async () => ({ session, output: '', seq: 0 }), onEvent: () => () => {} } as any
+  applyLocalTerminalAppearance({ colors: { background: '#f0f0f0', foreground: '#112233' }, fontFamilies: ['DejaVu Sans Mono'], fontSizePoints: 15 })
+  try {
+    render(<Provider><TerminalPane session={session} visible focused={false} onFocus={() => {}} /></Provider>)
+    await waitFor(() => expect(terminals[0]?.options).toMatchObject({ theme: { background: '#f0f0f0', foreground: '#112233' }, fontSize: 20 }))
+    expect(terminals[0].options.fontFamily).toMatch(/^"DejaVu Sans Mono"/)
+    expect(document.documentElement.style.getPropertyValue('--terminal-background')).toBe('#f0f0f0')
+  } finally {
+    applyLocalTerminalAppearance({ colors: {}, fontFamilies: [] })
+    document.documentElement.style.removeProperty('--terminal-background')
+  }
+})
 
 it.each([true, false])('preserves reading position on split resize (at bottom: %s)', async atBottom => {
   let resize = () => {}

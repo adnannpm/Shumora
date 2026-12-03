@@ -1,11 +1,11 @@
-import type { TerminalAgent } from './terminal-agent'
+import type { LaunchHarness } from './terminal-agent'
 
 export type AgentActivity = 'working' | 'waiting' | 'done' | 'error' | 'disconnected'
 export interface Session {
   id: string
   name: string
   cwd: string
-  agent: TerminalAgent | 'shell'
+  agent: LaunchHarness | 'shell'
   status: 'running' | 'exited' | 'error'
   generation: number
   activity?: AgentActivity
@@ -80,7 +80,7 @@ export interface WorkspaceAPI {
   notificationsEnabled?(): Promise<boolean>
   setNotificationsEnabled?(enabled: boolean): Promise<void>
   list(): Promise<Session[]>
-  create(cwd?: string, agent?: TerminalAgent): Promise<Session>
+  create(cwd?: string, agent?: LaunchHarness): Promise<Session>
   snapshot(id: string): Promise<Snapshot>
   input(id: string, data: string): Promise<void>
   resize(id: string, cols: number, rows: number): Promise<void>

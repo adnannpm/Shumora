@@ -32,9 +32,9 @@ Shumora is under active development. Available installers and platform support c
 ## Your first session
 
 1. **Install and open Shumora.** Download it from the website, then follow the installation instructions for your platform.
-2. **Open a terminal.** Normal tabs open your system shell. A new shell tab is titled `new CLI` by default.
-3. **Choose a project folder.** Open a terminal in your repository. Separate tabs can use different folders, and you can split the workspace to see more than one at once.
-4. **Optionally launch an agent.** Type `pi` or `opencode`, or choose one from the dropdown to open a new tab. Configure model access in the agent itself.
+2. **Create a Space.** Choose **Terminals → Agents → New Space** and name it. Existing terminal tabs appear under **Default**.
+3. **Open a terminal.** Use `+` in the tab bar and choose **CLI** for a normal shell or an installed agent. The folder shortcut in the status bar opens a shell in another folder.
+4. **Organize your work.** Use Spaces to group project tabs and split panes as needed. Switching Spaces leaves existing processes running. Configure model access in the agent itself.
 
 Terminal panes use Ghostty Web. Inline terminal images are not supported.
 
@@ -48,7 +48,7 @@ Switching tabs or navigating to another page does not stop a running terminal. C
 - Arrange sessions in **up to four panes**, with horizontal or vertical splits and resizable dividers.
 - Keep sessions running while you view another tab or page.
 - Interrupt a command with Ctrl+C. Open a new tab with `+`, or close a terminal with `×`. Exited tabs keep their visible output until closed.
-- Run `pi` or `opencode` in the shell, or select one in the terminal dropdown to open it in a new tab. Reopened workspaces restore tab titles and folders, not running agents.
+- Run an agent in your shell or select an installed launcher from `+`. Shumora detects Pi, OpenCode, Claude Code, Codex, Gemini CLI, and Aider. Reopened workspaces restore Spaces, tab titles and folders, not running agents.
 
 ### Review project work and browse tools
 

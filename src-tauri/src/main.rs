@@ -7,6 +7,7 @@ use shumora_tauri::{
     preferences::{AgentStatus, Preferences},
     router::Router,
     sessions::{Agent, Event, Session, Sessions, Snapshot, Status},
+    terminal_appearance::{self, TerminalAppearance},
     tool_cache::{Report as CacheReport, ToolCache},
     workspace_store,
 };
@@ -68,10 +69,16 @@ impl Desktop {
             .map_err(|error| error.to_string())
     }
     fn agent_status(&self) -> Result<AgentStatus, String> {
-        self.preferences()?.status(
-            locate_agent(Agent::Pi).is_some(),
-            locate_agent(Agent::OpenCode).is_some(),
-        )
+        let launchers: Vec<_> = Agent::HARNESSES
+            .into_iter()
+            .filter(|&agent| locate_agent(agent).is_some())
+            .collect();
+        let mut status = self.preferences()?.status(
+            launchers.contains(&Agent::Pi),
+            launchers.contains(&Agent::OpenCode),
+        )?;
+        status.launchers = launchers;
+        Ok(status)
     }
     fn save_tabs(&self) -> Result<(), String> {
         let tabs = self
@@ -428,6 +435,31 @@ async fn git_discard(app: tauri::AppHandle, id: String, path: String) -> Result<
     .map_err(|error| error.to_string())?
 }
 #[tauri::command]
+fn local_terminal_appearance(dark: bool) -> TerminalAppearance {
+    let config = env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .or_else(|| {
+            env::var_os("HOME")
+                .map(PathBuf::from)
+                .filter(|path| path.is_absolute())
+                .map(|home| home.join(".config"))
+        });
+    let Some(config) = config else {
+        return TerminalAppearance::default();
+    };
+    let data_dirs =
+        env::var_os("XDG_DATA_DIRS").unwrap_or_else(|| "/usr/local/share:/usr/share".into());
+    let themes: Vec<_> = env::split_paths(&data_dirs)
+        .filter(|path| path.is_absolute())
+        .map(|path| path.join("ghostty/themes"))
+        .chain([PathBuf::from("/snap/ghostty/current/share/ghostty/themes")])
+        .collect();
+    let theme_dirs: Vec<_> = themes.iter().map(PathBuf::as_path).collect();
+    terminal_appearance::load_ghostty(&config.join("ghostty"), &theme_dirs, dark)
+}
+
+#[tauri::command]
 fn workspace_folder() -> PathBuf {
     start_folder()
 }
@@ -727,6 +759,7 @@ fn main() {
             git_push,
             git_askpass_reply,
             git_discard,
+            local_terminal_appearance,
             workspace_folder,
             choose_folder,
             session_list,

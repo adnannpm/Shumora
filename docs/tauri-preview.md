@@ -13,6 +13,10 @@ To preserve existing installations, the native application identifier remains `d
 
 Settings supports language, theme, terminal diagnostics, and allowlisted tool-cache cleanup. Source control supports repository status, staged and unstaged diffs, stage/unstage (selected or all), local manual commits, branch switching and creation with optional stash, and confirmed discard (untracked files go to the Linux system trash via `gio`). Git push uses configured Git/SSH credentials and supports the embedded Linux AskPass dialog; remembered SSH keys are cached only in memory. Git Review supports AI commit messages through a running local 9router service with an existing API key. The Git dialog can sign into 9router without saving the password; generating a message requires native confirmation before staged data is sent. Library can browse and filter the live Pi package catalog, show package details and previews, and check local Pi installation status. Council, in-app package installation and plugin management, the 9router dashboard, agent notifications, and automatic updates are not available yet. For context, see the [historical migration design](superpowers/plans/2026-12-02-tauri-migration-design.md).
 
+## Terminal appearance
+
+On Linux, Shumora follows supported Ghostty appearance settings at startup. It reads `config` and `config.ghostty` under `$XDG_CONFIG_HOME/ghostty` (usually `~/.config/ghostty`) and looks up named themes in Ghostty's user and system theme directories. It uses hex colors, the first 16 palette entries, font families, and font size. A light/dark theme pair follows the system preference at startup. Restart Shumora after editing the configuration. Unsupported settings (including config includes) fall back to Shumora's defaults; Ghostty need not be installed.
+
 ## First Linux smoke
 
 The native custom-protocol build showed the existing renderer, and Ghostty Web rendered real Pi and OpenCode terminal output in separate panes. Sidebar, clipboard and window behavior still need systematic cross-WebView regression testing.

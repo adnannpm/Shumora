@@ -19,7 +19,7 @@ it('switches and persists app theme, restores it on remount, and keeps terminal 
   view.unmount(); render(<Provider><Settings /></Provider>)
   expect(screen.getByRole('radio', { name: 'Dark' }).getAttribute('aria-checked')).toBe('true')
   fireEvent.click(screen.getByRole('button', { name: 'Workspace' }))
-  expect(screen.getByText('Always dark')).toBeTruthy()
+  expect(screen.getByText('Follow local Ghostty')).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: 'About & Updates' }))
   expect(screen.getByRole('heading', { name: 'About & Updates' })).toBeTruthy()
 })

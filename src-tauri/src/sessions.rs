@@ -18,19 +18,35 @@ use uuid::Uuid;
 
 const MAX_SESSIONS: usize = 32;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Agent {
     Shell,
     Pi,
     OpenCode,
+    Claude,
+    Codex,
+    Gemini,
+    Aider,
 }
 impl Agent {
+    pub const HARNESSES: [Self; 6] = [
+        Self::Pi,
+        Self::OpenCode,
+        Self::Claude,
+        Self::Codex,
+        Self::Gemini,
+        Self::Aider,
+    ];
     pub fn executable(self) -> &'static str {
         match self {
             Self::Shell => "shell",
             Self::Pi => "pi",
             Self::OpenCode => "opencode",
+            Self::Claude => "claude",
+            Self::Codex => "codex",
+            Self::Gemini => "gemini",
+            Self::Aider => "aider",
         }
     }
     fn label(self) -> &'static str {
@@ -38,6 +54,10 @@ impl Agent {
             Self::Shell => "new CLI",
             Self::Pi => "Pi",
             Self::OpenCode => "OpenCode",
+            Self::Claude => "Claude Code",
+            Self::Codex => "Codex",
+            Self::Gemini => "Gemini CLI",
+            Self::Aider => "Aider",
         }
     }
 }
@@ -118,7 +138,7 @@ struct Entry {
 struct State {
     entries: Vec<Entry>,
     listeners: Vec<Sender<Event>>,
-    next_names: [u64; 2],
+    next_names: std::collections::HashMap<Agent, u64>,
 }
 impl State {
     fn entry(&mut self, id: &str) -> Result<&mut Entry, String> {
@@ -208,7 +228,7 @@ impl Sessions {
             let name = if agent == Agent::Shell {
                 agent.label().into()
             } else {
-                let count = &mut state.next_names[usize::from(agent == Agent::OpenCode)];
+                let count = state.next_names.entry(agent).or_default();
                 *count += 1;
                 format!("{} {}", agent.label(), count)
             };

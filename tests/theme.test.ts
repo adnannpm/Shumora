@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
-import { terminalTheme } from '../src/renderer/src/theme'
+import { terminalTheme, resolveTerminalAppearance } from '../src/renderer/src/theme'
 it('uses the desktop Ghostty default background, foreground and ANSI palette', () => {
   expect(terminalTheme.background).toBe('#282c34')
   expect(terminalTheme.foreground).toBe('#ffffff')
@@ -10,6 +10,15 @@ it('uses the desktop Ghostty default background, foreground and ANSI palette', (
     '#666666', '#d54e53', '#b9ca4a', '#e7c547', '#7aa6da', '#c397d8', '#70c0b1', '#eaeaea'
   ])
 })
+it('applies local colors and font with per-value default fallbacks', () => {
+  const custom = resolveTerminalAppearance({ colors: { background: '#eeeeee', foreground: '#111111', red: '#cc0011' }, fontFamilies: ['Noto Sans Mono CJK SC'], fontSizePoints: 13.5 })
+  expect(custom.fontFamily).toBe('"Noto Sans Mono CJK SC", "JetBrains Mono", monospace')
+  expect(custom.fontSize).toBe(18)
+  expect(custom.theme).toMatchObject({ background: '#eeeeee', foreground: '#111111', cursor: '#111111', cursorAccent: '#eeeeee', selectionBackground: '#111111', selectionForeground: '#eeeeee', red: '#cc0011', green: '#b5bd68' })
+  expect(resolveTerminalAppearance().theme).toEqual(terminalTheme)
+  expect(resolveTerminalAppearance().fontSize).toBe(16)
+})
+
 it('uses application theme colors for 9router button and tab hover states', () => {
   const css = readFileSync('src/renderer/src/style.css', 'utf8')
   expect(css).toContain('.router-dashboard button:hover:not(:disabled)')

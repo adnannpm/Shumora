@@ -2,7 +2,7 @@ import { useLanguage } from './Language'
 import { lazy, Suspense, useEffect, useReducer, useRef, useState, type CSSProperties } from 'react'
 import { Button, Dialog, Menu, Portal } from '@chakra-ui/react'
 import type { Session } from '../../shared/types'
-import { TERMINAL_AGENTS, TERMINAL_AGENT_LABELS, type TerminalAgent, type TerminalAgentState } from '../../shared/terminal-agent'
+import { TERMINAL_AGENTS, TERMINAL_AGENT_LABELS, type LaunchHarness, type TerminalAgentState } from '../../shared/terminal-agent'
 import { TerminalPane } from './TerminalPane'
 import { WindowControls } from './WindowControls'
 import { GitReviewButton } from './GitReview'
@@ -18,7 +18,9 @@ const Library = lazy(() => import('./Library').then(module => ({ default: module
 import { GitAskPassModal } from './GitAskPassModal'
 const RouterDashboard = lazy(() => import('./RouterDashboard').then(module => ({ default: module.RouterDashboard })))
 import type { RouterPlugin } from '../../shared/plugins'
-import { initialLayout, layoutReducer, layoutRects, type Layout } from './layout'
+import { initialLayout, layoutRects, type Layout, type LayoutAction } from './layout'
+import { initialSpaces, spacesKey, spacesReducer } from './terminal-spaces'
+import { SpaceSidebar } from './SpaceSidebar'
 
 export default function App({ tauriPreview = false }: { tauriPreview?: boolean } = {}) {
   const { t } = useLanguage()
@@ -33,6 +35,7 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
   const [updatesRequest, setUpdatesRequest] = useState(0)
   const [findSkills, setFindSkills] = useState(false)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
+  const [sidebarView, setSidebarView] = useState<'menu' | 'agents'>('menu')
   const [routerInstalled, setRouterInstalled] = useState(false)
   function pluginStatus(plugin: RouterPlugin) {
     if (plugin.error?.startsWith('Cannot verify local')) return
@@ -45,12 +48,16 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
     check(); window.addEventListener('focus', check)
     return () => { alive = false; window.removeEventListener('focus', check) }
   }, [])
-  const [layout, dispatch] = useReducer(layoutReducer, initialLayout)
+  const [spaceState, dispatchSpace] = useReducer(spacesReducer, initialSpaces)
+  const activeSpace = spaceState.spaces.find(space => space.id === spaceState.active)
+  const layout = activeSpace?.layout ?? initialLayout
+  const spaceSessionCount = layout.groups.reduce((count, group) => count + group.ids.length, 0)
+  const dispatch = (action: LayoutAction) => dispatchSpace({ type: 'layout', action })
   const [workspaceLoaded, setWorkspaceLoaded] = useState(false)
   useEffect(() => {
     if (!workspaceLoaded) return
-    try { window.localStorage.setItem('shumora.terminal-layout', JSON.stringify(layout)) } catch { /* Storage may be unavailable. */ }
-  }, [layout, workspaceLoaded])
+    try { window.localStorage.setItem(spacesKey, JSON.stringify(spaceState)) } catch { /* Storage may be unavailable. */ }
+  }, [spaceState, workspaceLoaded])
   const visibleState = useRef({ page, layout })
   visibleState.current = { page, layout }
   useEffect(() => {
@@ -83,7 +90,7 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
   }, [launcherGroup])
   useEffect(() => {
     setLauncherGroup(null)
-  }, [page, layout.tree])
+  }, [page, layout.tree, spaceState.active])
   const tabMenuElement = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!tabMenu) return
@@ -169,7 +176,7 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
     window.addEventListener('blur', endSlide)
     return () => { window.removeEventListener('blur', endSlide) }
   }, [])
-  useEffect(() => { endSlide() }, [page])
+  useEffect(() => { endSlide() }, [page, spaceState.active])
   const split = layout.groups.length > 1
   useEffect(() => {
     let disposed = false
@@ -188,7 +195,8 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
       if (event.type === 'opened') {
         setSessions(list => list.some(s => s.id === event.session.id) ? list : [...list, event.session])
         dispatch({ type: 'add', id: event.session.id, group: 0 })
-        setPage('workspace')
+        dispatchSpace({ type: 'locate', id: event.session.id })
+        setPage('workspace'); setSidebarView('agents')
         return
       }
       if (event.type === 'removed') {
@@ -198,9 +206,11 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
     const unsubscribe = window.workspace.onEvent(event => { if (!loaded) pending.push(event); else apply(event) })
     void Promise.all([window.workspace.list(), window.workspace.folder()]).then(([list, cwd]) => {
       if (disposed) return
-      let saved: unknown
-      try { saved = JSON.parse(window.localStorage.getItem('shumora.terminal-layout') || 'null') } catch { /* Use the default layout. */ }
-      setSessions(list); setFolder(cwd); dispatch({ type: 'init', ids: list.map(s => s.id), saved })
+      function readSaved(key: string): unknown {
+        try { return JSON.parse(window.localStorage.getItem(key) || 'null') } catch { return null }
+      }
+      setSessions(list); setFolder(cwd)
+      dispatchSpace({ type: 'restore', ids: list.map(s => s.id), legacy: readSaved('shumora.terminal-layout'), saved: readSaved(spacesKey) })
       loaded = true; pending.forEach(apply)
       setWorkspaceLoaded(true)
     }).catch(e => { if (!disposed) setError(String(e)) })
@@ -208,10 +218,8 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
   }, [])
   const activeSession = sessions.find(s => s.id === layout.groups[layout.focused]?.active)
   function selectTerminal(id: string) {
-    const group = layout.groups.findIndex(group => group.ids.includes(id))
-    if (group < 0) return
-    setPage('workspace')
-    dispatch({ type: 'select', group, id })
+    setPage('workspace'); setSidebarView('agents')
+    dispatchSpace({ type: 'locate', id })
   }
   function groupActiveSession(group: number) {
     return sessions.find(s => s.id === layout.groups[group]?.active)
@@ -228,7 +236,7 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
     chooseFolder?: boolean
     selectedFolder?: string
     reportToModal?: boolean
-    agent?: TerminalAgent
+    agent?: LaunchHarness
   }
   async function createSession({
     group = layout.focused,
@@ -246,12 +254,12 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
       if (cwd === null) return
       setCreatingGroup(group)
       const session = agent === undefined ? await window.workspace.create(cwd) : await window.workspace.create(cwd, agent)
-      if (session.status === 'error') throw new Error(session.error || 'Could not start the terminal session')
       setSessions(list => (list.some(s => s.id === session.id) ? list.map(s => (s.id === session.id ? session : s)) : [...list, session]))
+      if (session.status === 'error') setError(session.error || 'Could not start the terminal session')
       if (orientation) {
-        dispatch({ type: 'split', orientation, group, newId: session.id })
+        dispatchSpace({ type: 'layout', spaceId: activeSpace?.id, action: { type: 'split', orientation, group, newId: session.id } })
       } else {
-        dispatch({ type: 'add', id: session.id, group })
+        dispatchSpace({ type: 'layout', spaceId: activeSpace?.id, action: { type: 'add', id: session.id, group } })
       }
     } catch (e) {
       if (reportToModal) throw e
@@ -282,7 +290,8 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
     const leftGap = rect.left > 0 ? 3 : 0, topGap = rect.top > 0 ? 3 : 0
     const horizontalGap = leftGap + (rect.left + rect.width < 99.99 ? 3 : 0)
     const verticalGap = topGap + (rect.top + rect.height < 99.99 ? 3 : 0)
-    return { position: 'absolute', left: `calc(${rect.left}% + ${leftGap}px)`, width: `calc(${rect.width}% - ${horizontalGap}px)`, top: `calc(${rect.top}% + ${topGap + (row === 2 ? 42 : 0)}px)`, height: row === 1 ? 42 : `calc(${rect.height}% - ${verticalGap + 42}px)` }
+    const chromeGap = row === 1 && rect.top === 0 && rect.left + rect.width >= 99.99 && window.shumoraWindow ? 128 : 0
+    return { position: 'absolute', left: `calc(${rect.left}% + ${leftGap}px)`, width: `calc(${rect.width}% - ${horizontalGap + chromeGap}px)`, top: `calc(${rect.top}% + ${topGap + (row === 2 ? 42 : 0)}px)`, height: row === 1 ? 42 : `calc(${rect.height}% - ${verticalGap + 42}px)` }
   }
   function resize(separator: typeof separators[number], clientX: number, clientY: number) {
     const rect = area.current?.getBoundingClientRect()
@@ -295,34 +304,20 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
   const needsPartner = layout.groups[layout.focused].ids.length === 1
   const focusedSession = sessions.find(s => s.id === layout.groups[layout.focused]?.active)
   const windowControls = window.shumoraWindow
-  return <div className={`workspace flex h-dvh overflow-hidden${windowControls ? ' custom-window-chrome' : ''}`}>
+  return <div className={`workspace flex h-dvh overflow-hidden${windowControls ? ' custom-window-chrome' : ''}${page === 'workspace' ? ' terminal-window' : ''}`}>
     {windowControls && <WindowControls controls={windowControls} />}
-    <Sidebar preview={tauriPreview} routerInstalled={routerInstalled} page={page} onPage={value => { setFindSkills(false); setPage(value) }} collapsed={sidebarCollapsed} onCollapsedChange={setSidebarCollapsed} search={<TerminalSearch sessions={sessions} onSelect={selectTerminal} />} />
+    <Sidebar preview={tauriPreview} routerInstalled={routerInstalled} page={page}
+      onPage={value => { setFindSkills(false); setPage(value); if (value === 'workspace') setSidebarView('agents') }}
+      collapsed={sidebarCollapsed} onCollapsedChange={setSidebarCollapsed} search={<TerminalSearch sessions={sessions} onSelect={selectTerminal} />}
+      view={sidebarView} onView={value => { setSidebarView(value); if (value === 'agents') setPage('workspace') }}
+      agents={<SpaceSidebar spaces={spaceState.spaces} active={spaceState.active} sessions={sessions} collapsed={sidebarCollapsed}
+        onCreate={name => dispatchSpace({ type: 'create-space', id: crypto.randomUUID(), name })}
+        onSpace={id => dispatchSpace({ type: 'select-space', id })} onTerminal={selectTerminal} />} />
     <main className="flex min-w-0 flex-1 flex-col" style={{ display: page === 'workspace' ? 'flex' : 'none' }}>
-      <header className="toolbar" onMouseDown={event => {
-        if (event.button !== 0 || (event.target !== event.currentTarget && !(event.target instanceof HTMLHeadingElement))) return
-        void windowControls?.startDragging?.().catch(error => setError(String(error)))
-      }}>
-        <h1>{t("Terminals")}</h1>
-        <button className="folder-button workspace-folder" title={t("Active terminal folder. Click to open a new terminal in another folder.")} aria-label={t("New terminal in folder…")} disabled={busy} onClick={() => requestSession(layout.focused, undefined, true)}><span aria-hidden="true">▱</span><span title={activeSession?.cwd || folder}>{activeSession?.cwd || folder || t("Loading folder…")}</span></button>
-        {focusedSession && <GitReviewButton key={focusedSession.id} sessionId={focusedSession.id} sessionName={focusedSession.name} sessions={sessions} visible={page === 'workspace'} />}
-        <div className="layout-switch" role="group" aria-label={t("Terminal layout")}>
-          <button type="button" className="layout-icon-button" disabled={busy || !sessions.length || layout.groups.length >= 4} aria-label={needsPartner ? t("New session in split right") : t("Split right")} title={needsPartner ? t("New session in split right") : t("Split right")} onClick={() => doSplit('right')}>
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="16" rx="2.5" /><path d="M12 4v16" /></svg>
-          </button>
-          <button type="button" className="layout-icon-button" disabled={busy || !sessions.length || layout.groups.length >= 4} aria-label={needsPartner ? t("New session in split down") : t("Split down")} title={needsPartner ? t("New session in split down") : t("Split down")} onClick={() => doSplit('down')}>
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="16" rx="2.5" /><path d="M3 12h18" /></svg>
-          </button>
-          {split && <><span className="layout-switch-divider" aria-hidden="true" /><button type="button" className="layout-icon-button" aria-label={t("Merge groups")} title={t("Merge groups")} onClick={() => dispatch({ type: 'merge' })}>
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="16" rx="2.5" /><path d="m7 10 2 2-2 2m10-4-2 2 2 2M5 12h4m6 0h4" /></svg>
-          </button></>}
-        </div>
-      </header>
-      {tauriPreview && <p className="exit-note" role="status">Council, package installation, the 9router dashboard and updates are not available yet.</p>}
-      {error && <div className="global-error" role="alert">{t(error)}<Button size="xs" variant="ghost" colorPalette="red" onClick={() => setError('')}>{t("Dismiss")}</Button></div>}
       <div className="tab-workspace" ref={area}>
+        <div className="terminal-titlebar-background" onMouseDown={event => { if (event.button === 0) void windowControls?.startDragging?.().catch(error => setError(String(error))) }} />
         {creatingGroup !== null && <div className="terminal-create-loading" style={position(creatingGroup, 1)}><span className="terminal-loading-spinner" role="progressbar" aria-label={t('Loading terminal')} /></div>}
-        {layout.groups.map((group, index) => <div key={`group-${index}`} className={`tab-group-bar ${layout.focused === index ? 'active-group' : ''}`} style={position(index, 1)} onPointerDown={() => dispatch({ type: 'focus', group: index })}>
+        {activeSpace && layout.groups.map((group, index) => <div key={`group-${index}`} className={`tab-group-bar ${layout.focused === index ? 'active-group' : ''}`} style={position(index, 1)} onMouseDown={event => { if (panes[index]?.top === 0 && event.button === 0 && !(event.target as HTMLElement).closest('button, input')) void windowControls?.startDragging?.().catch(error => setError(String(error))) }} onPointerDown={() => dispatch({ type: 'focus', group: index })}>
           <div className="session-tablist" role="tablist" aria-label={t("Session group {number}", { number: index + 1 })} onKeyDown={event => {
             if ((event.target as HTMLElement).tagName === 'INPUT') return
             const current = group.ids.indexOf(group.active)
@@ -361,14 +356,6 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
             })}
           </div>
           <div className="session-launcher">
-            <button type="button" className="layout-icon-button"
-              aria-label={t("New session in group {number}", { number: index + 1 })}
-              title={t("New session")}
-              disabled={busy}
-              onClick={() => void createSession({ group: index })}
-            >
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14" /></svg>
-            </button>
             <Menu.Root
               open={launcherGroup === index}
               onOpenChange={({ open }) => {
@@ -380,18 +367,19 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
                 }
               }}
               positioning={{ placement: 'bottom-end' }}
-              onSelect={({ value }) => void createSession({ group: index, agent: value as TerminalAgent })}
+              onSelect={({ value }) => void createSession({ group: index, agent: value === 'shell' ? undefined : value as LaunchHarness })}
             >
               <Menu.Trigger asChild>
                 <button type="button" className="layout-icon-button" disabled={busy} aria-label={t("New session options in group {number}", { number: index + 1 })}>
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false"><path d="m7 10 5 5 5-5" /></svg>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14" /></svg>
                 </button>
               </Menu.Trigger>
               <Portal>
                 <Menu.Positioner>
                   <Menu.Content minW="140px">
-                    {TERMINAL_AGENTS.map(agent => (
-                      <Menu.Item key={agent} value={agent} disabled={busy || !launcherStatus?.installed[agent]}>
+                    <Menu.Item value="shell" disabled={busy}>CLI</Menu.Item>
+                    {(launcherStatus?.launchers ?? TERMINAL_AGENTS).map(agent => (
+                      <Menu.Item key={agent} value={agent} disabled={busy || (!launcherStatus?.launchers && !launcherStatus?.installed[agent as keyof TerminalAgentState['installed']])}>
                         {TERMINAL_AGENT_LABELS[agent]}
                       </Menu.Item>
                     ))}
@@ -420,9 +408,27 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
             if (![less, more, 'Home', 'End'].includes(event.key)) return
             event.preventDefault(); dispatch({ type: 'resize', path: separator.path, ratio: event.key === 'Home' ? 25 : event.key === 'End' ? 75 : separator.ratio + (event.key === more ? 5 : -5) })
           }} />)}
-        {!sessions.length && <div className="empty-state" style={position(0, 2)}><div><h2>{t("No open sessions")}</h2><p>{t("Create a Pi session to start working.")}</p><Button colorPalette="brand" size="sm" disabled={busy} onClick={() => requestSession(0)}>{t("New session")}</Button></div></div>}
+        {!spaceSessionCount && <div className="empty-state" style={position(0, 2)}><div><h2>{t(activeSpace ? 'No open sessions' : 'No spaces yet')}</h2><p>{t(activeSpace ? 'Use + to add a terminal to this Space.' : 'Create a Space in Agents to get started.')}</p>{!activeSpace && <Button size="sm" variant="outline" onClick={() => setSidebarView('agents')}>{t('Open Agents')}</Button>}</div></div>}
       </div>
-      <footer className="statusbar"><span>{sessions.filter(s => s.status === 'running').length} {t("processes running")}</span><span>{split ? t("{count} groups", { count: layout.groups.length }) : t("Single group")} {t("· Hidden sessions keep running")}</span></footer>
+      {error && <div className="global-error" role="alert">{t(error)}<Button size="xs" variant="ghost" colorPalette="red" onClick={() => setError('')}>{t("Dismiss")}</Button></div>}
+      <footer className="statusbar terminal-statusbar">
+        <span>{sessions.filter(s => s.status === 'running').length} {t("processes running")}</span>
+        {activeSpace && <div className="terminal-secondary-actions">
+          <button type="button" className="layout-icon-button" title={activeSession?.cwd || folder} aria-label={t("New terminal in folder…")} disabled={busy} onClick={() => requestSession(layout.focused, undefined, true)}>▱</button>
+          {focusedSession && <GitReviewButton key={focusedSession.id} sessionId={focusedSession.id} sessionName={focusedSession.name} sessions={sessions} visible={page === 'workspace'} />}
+          <div className="layout-switch" role="group" aria-label={t("Terminal layout")}>
+          <button type="button" className="layout-icon-button" disabled={busy || !spaceSessionCount || layout.groups.length >= 4} aria-label={needsPartner ? t("New session in split right") : t("Split right")} title={needsPartner ? t("New session in split right") : t("Split right")} onClick={() => doSplit('right')}>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="16" rx="2.5" /><path d="M12 4v16" /></svg>
+          </button>
+          <button type="button" className="layout-icon-button" disabled={busy || !spaceSessionCount || layout.groups.length >= 4} aria-label={needsPartner ? t("New session in split down") : t("Split down")} title={needsPartner ? t("New session in split down") : t("Split down")} onClick={() => doSplit('down')}>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="16" rx="2.5" /><path d="M3 12h18" /></svg>
+          </button>
+          {split && <><span className="layout-switch-divider" aria-hidden="true" /><button type="button" className="layout-icon-button" aria-label={t("Merge groups")} title={t("Merge groups")} onClick={() => dispatch({ type: 'merge' })}>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="16" rx="2.5" /><path d="m7 10 2 2-2 2m10-4-2 2 2 2M5 12h4m6 0h4" /></svg>
+          </button></>}
+        </div>
+        </div>}
+      </footer>
     </main>
     <div className="meeting-page-host" style={{ display: page === 'meeting' ? 'flex' : 'none' }}>
       <MeetingRoom sessions={sessions} active={page === 'meeting'} />
