@@ -324,6 +324,9 @@ it('shows activity and an unread badge for a hidden agent, clearing it when sele
   await screen.findByRole('tab', { name: 'Pi 2' })
   fireEvent.click(screen.getByRole('tab', { name: 'Pi 1' }))
   const listener = vi.mocked(api.onEvent).mock.calls[0][0]
+  act(() => listener({ type: 'activity', id: '2', generation: 0, activity: 'error' }))
+  expect(screen.queryByLabelText('Unread agent update')).toBeNull()
+  expect(screen.getByRole('tab', { name: 'Pi 2' }).textContent).not.toContain('Agent error')
   act(() => listener({ type: 'activity', id: '2', generation: 1, activity: 'working' }))
   expect(screen.getByRole('tab', { name: 'Pi 2' }).textContent).toContain('Working')
   act(() => listener({ type: 'activity', id: '2', generation: 1, activity: 'done' }))

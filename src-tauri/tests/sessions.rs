@@ -141,3 +141,107 @@ fn supports_live_input_resize_rename_stop_and_restart() {
     assert!(sessions.close(&session.id).unwrap());
     assert!(sessions.snapshot(&session.id).is_err());
 }
+
+#[test]
+fn only_explicit_root_reports_update_the_current_generation() {
+    use shumora_tauri::sessions::Activity::*;
+    let sessions = Sessions::new(
+        command(
+            r#"printf 'working error '; printf '\033]750'; sleep .05
+        printf '1;state=working\007\033]7501;state=blocked:kind=question\033\\'
+        printf '\033]7501;state=done:id=private\007\033]7501;state=done:msg=!!!\007'
+        printf '\033]7501;state=done:msg='; printf '%05000d' 1; printf '\007'
+        printf '\033]7501;state=error\007\033]7501;state=done\007end'"#,
+        ),
+        1024,
+    );
+    let events = sessions.subscribe();
+    let first = sessions.create(Path::new("/tmp"), Agent::Shell).unwrap();
+    for pass in 0..2 {
+        let session = if pass == 0 {
+            first.clone()
+        } else {
+            sessions.restart(&first.id).unwrap()
+        };
+        assert_eq!(session.activity, None);
+        let mut reports = vec![];
+        loop {
+            match events.recv_timeout(Duration::from_secs(5)).unwrap() {
+                Event::Activity {
+                    id,
+                    generation,
+                    activity,
+                } => {
+                    assert_eq!((id, generation), (session.id.clone(), session.generation));
+                    reports.push(activity.unwrap());
+                }
+                Event::State { session } if session.status == Status::Exited => break,
+                _ => {}
+            }
+        }
+        assert_eq!(reports, [Working, Waiting, Error, Done]);
+        let snapshot = sessions.snapshot(&session.id).unwrap();
+        assert_eq!(snapshot.session.activity, Some(Done));
+        assert_eq!(snapshot.output, "working error end");
+    }
+}
+
+#[test]
+fn ordinary_status_words_have_no_activity() {
+    let sessions = Sessions::new(
+        command("printf 'working waiting done error state=blocked'"),
+        1024,
+    );
+    let events = sessions.subscribe();
+    let session = sessions.create(Path::new("/tmp"), Agent::Shell).unwrap();
+    finished(&events);
+    assert_eq!(
+        sessions.snapshot(&session.id).unwrap().session.activity,
+        None
+    );
+}
+
+// Set SHUMORA_TEST_PI to an installed Pi executable with OSC 7501 support.
+#[test]
+#[ignore = "requires a real Pi installation"]
+fn pi_reports_startup_activity_through_its_interactive_terminal() {
+    let pi = std::env::var_os("SHUMORA_TEST_PI").expect("installed Pi path");
+    let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+    std::fs::create_dir(&dir).unwrap();
+    let sessions = Sessions::new(
+        move |_, cwd| {
+            let mut cmd = CommandBuilder::new(&pi);
+            cmd.cwd(cwd);
+            cmd.env("PI_CODING_AGENT_DIR", cwd);
+            cmd.env("TERM", "xterm-256color");
+            cmd.args(["--offline", "--no-session", "--no-extensions"]);
+            Ok(cmd)
+        },
+        4096,
+    );
+    let events = sessions.subscribe();
+    let session = sessions.create(&dir, Agent::Pi).unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(15);
+    loop {
+        match events
+            .recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()))
+            .expect("Pi startup activity")
+        {
+            Event::Activity {
+                id,
+                generation,
+                activity,
+            } => {
+                assert_eq!((id, generation), (session.id.clone(), session.generation));
+                assert_eq!(activity, Some(shumora_tauri::sessions::Activity::Waiting));
+                break;
+            }
+            Event::State { session } if session.status != Status::Running => {
+                panic!("Pi exited before reporting activity")
+            }
+            _ => {}
+        }
+    }
+    sessions.close(&session.id).unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
+}

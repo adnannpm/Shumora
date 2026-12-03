@@ -1,7 +1,9 @@
+mod activity;
 use crate::{
     terminal_history::{History, decode},
     workspace_store::SavedSession,
 };
+pub use activity::Activity;
 use portable_pty::{Child, CommandBuilder, MasterPty, PtySize, native_pty_system};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -80,6 +82,8 @@ pub struct Session {
     pub status: Status,
     pub generation: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub activity: Option<Activity>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub exit_code: Option<u32>,
@@ -97,6 +101,11 @@ pub struct Snapshot {
 pub enum Event {
     State {
         session: Session,
+    },
+    Activity {
+        id: String,
+        generation: u64,
+        activity: Option<Activity>,
     },
     Removed {
         id: String,
@@ -240,6 +249,7 @@ impl Sessions {
                     agent,
                     status: Status::Exited,
                     generation: 0,
+                    activity: None,
                     error: None,
                     exit_code: None,
                 },
@@ -270,6 +280,7 @@ impl Sessions {
                         agent: Agent::Shell,
                         status: Status::Exited,
                         generation: 0,
+                        activity: None,
                         error: None,
                         exit_code: None,
                     },
@@ -322,6 +333,7 @@ impl Sessions {
         entry.output = History::new(self.history_limit);
         entry.seq = 0;
         entry.session.generation += 1;
+        entry.session.activity = None;
         entry.session.exit_code = None;
         let session = match spawned {
             Ok((reader, process)) => {
@@ -456,6 +468,7 @@ fn pump(
     session: Session,
     mut reader: Box<dyn Read + Send>,
 ) {
+    let mut parser = activity::Parser::default();
     let mut raw = [0; 8192];
     let mut pending = Vec::with_capacity(raw.len() + 3);
     loop {
@@ -464,9 +477,15 @@ fn pump(
             Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
             Err(_) => 0,
         };
-        pending.extend_from_slice(&raw[..count]);
+        let mut reports = Vec::new();
+        let queried = parser.feed(&raw[..count], &mut pending, |activity| {
+            reports.push(activity)
+        });
+        if count == 0 {
+            parser.finish(&mut pending);
+        }
         let data = decode(&mut pending, count == 0);
-        if !data.is_empty() {
+        if !data.is_empty() || !reports.is_empty() || queried {
             let Some(state) = state.upgrade() else {
                 return;
             };
@@ -481,15 +500,35 @@ fn pump(
             {
                 return;
             }
-            entry.output.push(&data);
-            entry.seq += 1;
-            let seq = entry.seq;
-            state.emit(Event::Data {
-                id: session.id.clone(),
-                generation: session.generation,
-                seq,
-                data,
+            if queried {
+                // Fixed capability reply, independent of all producer-provided fields.
+                let _ = process
+                    .input
+                    .try_send("\x1b]7501;?:states=idle,working,blocked,done,error\x1b\\".into());
+            }
+            reports.retain(|activity| {
+                let changed = entry.session.activity != *activity;
+                entry.session.activity = *activity;
+                changed
             });
+            if !data.is_empty() {
+                entry.output.push(&data);
+                entry.seq += 1;
+                let seq = entry.seq;
+                state.emit(Event::Data {
+                    id: session.id.clone(),
+                    generation: session.generation,
+                    seq,
+                    data,
+                });
+            }
+            for activity in reports {
+                state.emit(Event::Activity {
+                    id: session.id.clone(),
+                    generation: session.generation,
+                    activity,
+                });
+            }
         }
         if count == 0 {
             break;
