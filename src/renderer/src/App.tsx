@@ -280,6 +280,12 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
       }
     } catch (e) { setError(String(e)) } finally { setClosing(ids => ids.filter(i => i !== id)) }
   }
+  async function closeSpace(id: string) {
+    const space = spaceState.spaces.find(item => item.id === id)
+    if (!space) return
+    for (const terminal of space.layout.groups.flatMap(group => group.ids)) await close(terminal)
+    dispatchSpace({ type: 'close-space', id })
+  }
   function doSplit(orientation: Layout['orientation']) {
     if (layout.groups.length >= 4) return
     if (layout.groups[layout.focused].ids.length === 1) { requestSession(layout.focused, orientation); return }
@@ -313,6 +319,7 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
       view={sidebarView} onView={value => { setSidebarView(value); if (value === 'agents') setPage('workspace') }}
       agents={<SpaceSidebar spaces={spaceState.spaces} active={spaceState.active} sessions={sessions} collapsed={sidebarCollapsed}
         onCreate={name => dispatchSpace({ type: 'create-space', id: crypto.randomUUID(), name })}
+        onRename={(id, name) => dispatchSpace({ type: 'rename-space', id, name })} onClose={closeSpace}
         onSpace={id => dispatchSpace({ type: 'select-space', id })} onTerminal={selectTerminal} />} />
     <main className="flex min-w-0 flex-1 flex-col" style={{ display: page === 'workspace' ? 'flex' : 'none' }}>
       <div className="tab-workspace" ref={area}>

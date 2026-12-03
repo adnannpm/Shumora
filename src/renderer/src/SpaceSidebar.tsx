@@ -1,40 +1,75 @@
 import { useRef, useState } from 'react'
-import { Button, Dialog, Portal } from '@chakra-ui/react'
+import { Button, Dialog, Menu, Portal } from '@chakra-ui/react'
 import type { Session } from '../../shared/types'
 import type { TerminalSpace } from './terminal-spaces'
 import { useLanguage } from './Language'
 import { HarnessIcon } from './HarnessIcon'
 
-export function SpaceSidebar({ spaces, active, sessions, collapsed, onCreate, onSpace, onTerminal }: {
+export function SpaceSidebar({ spaces, active, sessions, collapsed, onCreate, onRename, onClose, onSpace, onTerminal }: {
   spaces: TerminalSpace[]; active: string | null; sessions: Session[]; collapsed: boolean
-  onCreate: (name: string) => void; onSpace: (id: string) => void; onTerminal: (id: string) => void
+  onCreate: (name: string) => void; onRename: (id: string, name: string) => void; onClose: (id: string) => Promise<void>; onSpace: (id: string) => void; onTerminal: (id: string) => void
 }) {
   const { t } = useLanguage()
   const [open, setOpen] = useState(false)
   const [name, setName] = useState('')
+  const [editing, setEditing] = useState<TerminalSpace | null>(null)
+  const [confirmClose, setConfirmClose] = useState<TerminalSpace | null>(null)
+  const [closing, setClosing] = useState(false)
+  const [folded, setFolded] = useState<string[]>([])
   const input = useRef<HTMLInputElement>(null)
   return <section className="sidebar-spaces" aria-label={t('Spaces')}>
     <div className="sidebar-spaces-heading"><span className="sidebar-label" aria-hidden="true">{t('Spaces')}</span>
-    <Dialog.Root open={open} onOpenChange={({ open }) => { if (open) setName(''); setOpen(open) }} initialFocusEl={() => input.current} placement="center" size="sm">
+    <Dialog.Root open={open} onOpenChange={({ open }) => { if (open) { setEditing(null); setName('') }; setOpen(open) }} initialFocusEl={() => input.current} placement="center" size="sm">
       <Dialog.Trigger asChild><Button className="space-add" size="xs" variant="ghost" aria-label={t('New Space')} title={t('New Space')}><span aria-hidden="true">+</span></Button></Dialog.Trigger>
       <Portal><Dialog.Backdrop /><Dialog.Positioner><Dialog.Content>
-        <Dialog.Header><Dialog.Title>{t('New Space')}</Dialog.Title></Dialog.Header>
-        <form onSubmit={event => { event.preventDefault(); if (name.trim()) { onCreate(name.trim()); setOpen(false) } }}>
+        <Dialog.Header><Dialog.Title>{t(editing ? 'Rename Space' : 'New Space')}</Dialog.Title></Dialog.Header>
+        <form onSubmit={event => { event.preventDefault(); if (name.trim()) { if (editing) onRename(editing.id, name.trim()); else onCreate(name.trim()); setOpen(false) } }}>
           <Dialog.Body><input className="terminal-search-input" ref={input} aria-label={t('Space name')} placeholder={t('Space name')} maxLength={80} value={name} onChange={e => setName(e.target.value)} /></Dialog.Body>
-          <Dialog.Footer><Dialog.CloseTrigger asChild><Button variant="outline">{t('Cancel')}</Button></Dialog.CloseTrigger><Button type="submit" colorPalette="brand" disabled={!name.trim()}>{t('Create Space')}</Button></Dialog.Footer>
+          <Dialog.Footer><Dialog.CloseTrigger asChild><Button variant="outline">{t('Cancel')}</Button></Dialog.CloseTrigger><Button type="submit" colorPalette="brand" disabled={!name.trim()}>{t(editing ? 'Rename' : 'Create Space')}</Button></Dialog.Footer>
         </form>
       </Dialog.Content></Dialog.Positioner></Portal>
     </Dialog.Root></div>
     {!spaces.length && !collapsed && <p className="sidebar-spaces-empty">{t('No spaces yet')}</p>}
-    {spaces.map(space => <div key={space.id} className="sidebar-space">
-      <Button variant="ghost" aria-label={space.name} title={space.name} aria-pressed={active === space.id} aria-expanded={active === space.id && !collapsed} onClick={() => onSpace(space.id)}>
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><path d="M3 7h6l2 2h10v10H3z" /></svg><span className="sidebar-label">{space.name}</span>{!collapsed && <svg className="space-chevron" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m6 4 4 4-4 4" /></svg>}
-      </Button>
-      {space.id === active && !collapsed && <div className="sidebar-space-sessions">{space.layout.groups.flatMap(group => group.ids).map(id => {
+    {spaces.map(space => {
+      const expanded = !folded.includes(space.id)
+      return <div key={space.id} className="sidebar-space">
+        <div className="sidebar-space-row">
+          <Button className="space-select" variant="ghost" aria-label={space.name} title={space.name} aria-pressed={active === space.id} onClick={() => onSpace(space.id)}>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><path d="M3 7h6l2 2h10v10H3z" /></svg><span className="sidebar-label">{space.name}</span>
+          </Button>
+          {!collapsed && <>
+            <Button className="space-row-action" variant="ghost" aria-label={t('Toggle {name}', { name: space.name })} aria-expanded={expanded} onClick={() => setFolded(list => list.includes(space.id) ? list.filter(id => id !== space.id) : [...list, space.id])}>
+              <svg className="space-chevron" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m6 4 4 4-4 4" /></svg>
+            </Button>
+            <Menu.Root onSelect={({ value }) => {
+              if (value === 'rename') { setEditing(space); setName(space.name); setOpen(true) }
+              else setConfirmClose(space)
+            }}>
+              <Menu.Trigger asChild><Button className="space-row-action" variant="ghost" aria-label={t('Actions for {name}', { name: space.name })}>⋯</Button></Menu.Trigger>
+              <Portal><Menu.Positioner><Menu.Content><Menu.Item value="rename">{t('Rename Space')}</Menu.Item><Menu.Item value="close">{t('Close Space')}</Menu.Item></Menu.Content></Menu.Positioner></Portal>
+            </Menu.Root>
+          </>}
+        </div>
+        {expanded && !collapsed && space.layout.groups.some(group => group.ids.length) && <div className="sidebar-space-sessions">{space.layout.groups.flatMap(group => group.ids).map(id => {
         const session = sessions.find(item => item.id === id)
         if (!session) return null
-        return <Button variant="ghost" key={id} title={session.name} aria-current={space.layout.groups[space.layout.focused].active === id ? 'true' : undefined} onClick={() => onTerminal(id)}><HarnessIcon agent={session.agent} /><span className="sidebar-label">{session.name}</span></Button>
+        return <Button variant="ghost" key={id} title={session.name} aria-current={active === space.id && space.layout.groups[space.layout.focused].active === id ? 'true' : undefined} onClick={() => onTerminal(id)}><HarnessIcon agent={session.agent} /><span className="sidebar-label">{session.name}</span></Button>
       })}</div>}
-    </div>)}
+      </div>
+    })}
+    <Dialog.Root role="alertdialog" open={!!confirmClose} onOpenChange={({ open }) => { if (!open && !closing) setConfirmClose(null) }} placement="center" size="sm">
+      <Portal><Dialog.Backdrop /><Dialog.Positioner><Dialog.Content>
+        <Dialog.Header><Dialog.Title>{t('Close {name}?', { name: confirmClose?.name ?? '' })}</Dialog.Title></Dialog.Header>
+        <Dialog.Body><Dialog.Description>{t('Closing this Space also closes its open terminals.')}</Dialog.Description></Dialog.Body>
+        <Dialog.Footer>
+          <Dialog.CloseTrigger asChild><Button disabled={closing} variant="outline">{t('Cancel')}</Button></Dialog.CloseTrigger>
+          <Button colorPalette="red" loading={closing} disabled={closing} onClick={async () => {
+            if (!confirmClose) return
+            setClosing(true)
+            try { await onClose(confirmClose.id) } finally { setClosing(false); setConfirmClose(null) }
+          }}>{t('Close Space')}</Button>
+        </Dialog.Footer>
+      </Dialog.Content></Dialog.Positioner></Portal>
+    </Dialog.Root>
   </section>
 }
