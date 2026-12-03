@@ -1,13 +1,12 @@
 import { invoke, Channel } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
-import type { SessionEvent, WorkspaceAPI } from '../../../shared/types'
-
-const unavailable = async (): Promise<never> => { throw new Error('This feature is not available in the Tauri preview.') }
+import type { GitAskPassRequest, SessionEvent, WorkspaceAPI } from '../../../shared/types'
 
 export function createTauriWorkspace(call: typeof invoke) {
   const listeners = new Set<(event: SessionEvent) => void>()
   const workspace: WorkspaceAPI = {
     list: () => call('session_list'),
+    importElectronTabs: () => call('import_electron_tabs'),
     create: (cwd, agent) => call('session_create', { cwd, agent }),
     snapshot: id => call('session_snapshot', { id }),
     input: (id, data) => call('session_input', { id, data }),
@@ -19,10 +18,26 @@ export function createTauriWorkspace(call: typeof invoke) {
     folder: () => call('workspace_folder'),
     chooseFolder: defaultPath => call('choose_folder', { defaultPath }),
     onEvent: callback => { listeners.add(callback); return () => { listeners.delete(callback) } },
-    gitStatus: unavailable, gitDiff: unavailable, gitStage: unavailable, gitUnstage: unavailable,
-    gitStageAll: unavailable, gitUnstageAll: unavailable, gitDiscard: unavailable, gitCommit: unavailable,
-    gitPush: unavailable, gitPushInfo: unavailable, gitCommitModels: unavailable, gitGenerateMessage: unavailable,
-    gitBranches: unavailable, gitSwitch: unavailable
+    gitStatus: id => call('git_status', { id }),
+    gitDiff: (id, path, area) => call('git_diff', { id, path, area }),
+    gitStage: (id, path) => call('git_stage', { id, path }),
+    gitUnstage: (id, path) => call('git_unstage', { id, path }),
+    gitStageAll: id => call('git_stage_all', { id }),
+    gitUnstageAll: id => call('git_unstage_all', { id }),
+    gitCommit: (id, message) => call('git_commit', { id, message }),
+    gitDiscard: (id, path) => call('git_discard', { id, path }),
+    gitPush: (id, options) => call('git_push', { id, options }),
+    gitPushInfo: (id, branch) => call('git_push_info', { id, branch }),
+    gitCommitModels: () => call('git_commit_models'),
+    gitGenerateMessage: (id, model) => call('git_generate_message', { id, model }),
+    routerAuth: {
+      routerAuthStatus: () => call('router_auth_status'),
+      routerLogin: password => call('router_login', { password }),
+      routerLogout: () => call('router_logout')
+    },
+    gitAskPassReply: response => call('git_askpass_reply', { response }),
+    gitBranches: id => call('git_branches', { id }),
+    gitSwitch: (id, branch, options) => call('git_switch', { id, branch, options })
   }
   return { workspace, dispatch: (event: SessionEvent) => { for (const listener of listeners) listener(event) } }
 }
@@ -31,8 +46,24 @@ export async function installTauriHost() {
   const { workspace, dispatch } = createTauriWorkspace(invoke)
   const channel = new Channel<SessionEvent>(dispatch)
   await invoke('session_subscribe', { channel })
+  const prompts = new Set<(request: GitAskPassRequest) => void>()
+  await listen<GitAskPassRequest>('shumora-askpass', event => { for (const callback of prompts) callback(event.payload) })
+  workspace.onGitAskPass = callback => { prompts.add(callback); return () => { prompts.delete(callback) } }
   window.workspace = workspace
-  window.terminalAgent = { status: () => invoke('agent_status'), select: unavailable }
+  const packageMutationUnavailable = async (): Promise<never> => { throw new Error('In-app package modifications are not available yet.') }
+  window.packages = {
+    catalog: query => invoke('package_catalog', { query }),
+    detail: name => invoke('package_detail', { name }),
+    status: name => invoke('package_status', { name }),
+    updates: packageMutationUnavailable,
+    mutate: packageMutationUnavailable,
+    install: packageMutationUnavailable,
+    operation: async () => ({ status: 'idle', output: '' }),
+    onOperation: () => () => {}
+  }
+  window.terminalAgent = { status: () => invoke('agent_status'), select: agent => invoke('agent_select', { agent }) }
+  window.diagnostics = { run: () => invoke('workspace_diagnostics') }
+  window.toolCache = { scan: () => invoke('scan_tool_cache'), clear: () => invoke('clear_tool_cache') }
   window.appClipboard = {
     readText: () => invoke('read_clipboard'),
     writeText: text => invoke('write_clipboard', { text })

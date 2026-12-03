@@ -149,16 +149,15 @@ it('does not show loading over restored output or an exited session', async () =
   view.rerender(<Provider><TerminalPane session={{ ...session, status: 'exited' }} visible={false} focused={false} onFocus={() => {}} /></Provider>)
   expect(screen.queryByRole('progressbar')).toBeNull()
 })
-it('blocks stopped input and re-enables it after restart', async () => {
+it('keeps exited output readable without offering process buttons or accepting input', async () => {
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
   const session: Session = { id: 'one', name: 'Pi 1', cwd: '/tmp', agent: 'pi', status: 'running', generation: 1 }
   const input = vi.fn(async () => {})
-  window.workspace = { input, snapshot: async () => ({ session, output: '', seq: 0 }), onEvent: () => () => {} } as any
-  const props = { visible: false, focused: false, onFocus() {} }
+  window.workspace = { input, snapshot: async () => ({ session, output: 'working output', seq: 1 }), onEvent: () => () => {} } as any
+  const props = { visible: true, focused: false, onFocus() {} }
   const view = render(<Provider><TerminalPane {...props} session={session} /></Provider>)
-  await waitFor(() => expect(terminals).toHaveLength(1))
-  expect(screen.getByTitle('Stop this session').textContent).toBe('Stop')
-  expect(screen.getByTitle('Stop this session').querySelector('svg')?.getAttribute('aria-hidden')).toBe('true')
+  await waitFor(() => expect(terminals[0]?.output).toEqual(['working output']))
+  expect(screen.queryByRole('button', { name: /^(start|stop|restart)$/i })).toBeNull()
   expect(terminals[0].keyHandler?.(new KeyboardEvent('keydown', { key: 'a' }))).toBe(true)
   terminals[0].input('hello'); expect(input).toHaveBeenCalledTimes(1)
   for (const status of ['exited', 'error'] as const) {
@@ -167,6 +166,9 @@ it('blocks stopped input and re-enables it after restart', async () => {
     expect(input).toHaveBeenCalledTimes(1)
     expect(terminals[0].options.disableStdin).toBe(true)
     expect(terminals).toHaveLength(1)
+    expect(terminals[0].output).toEqual(['working output'])
+    expect(screen.queryByRole('button', { name: /^(start|stop|restart)$/i })).toBeNull()
+    if (status === 'exited') expect(screen.getByText('Process exited')).toBeTruthy()
   }
   view.rerender(<Provider><TerminalPane {...props} session={{ ...session, generation: 2 }} /></Provider>)
   await waitFor(() => expect(terminals).toHaveLength(2))
@@ -174,6 +176,16 @@ it('blocks stopped input and re-enables it after restart', async () => {
   expect(terminals[1].options.disableStdin).toBe(false)
   view.unmount()
   expect(terminals[1].disposed).toBe(true)
+})
+
+it('requests Ghostty-sized terminal text, preferring JetBrains Mono', async () => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
+  const session: Session = { id: 'shell', name: 'new CLI', cwd: '/tmp', agent: 'shell', status: 'running', generation: 1 }
+  window.workspace = { snapshot: async () => ({ session, output: '', seq: 0 }), onEvent: () => () => {} } as any
+  render(<Provider><TerminalPane session={session} visible focused={false} onFocus={() => {}} /></Provider>)
+  await waitFor(() => expect(terminals).toHaveLength(1))
+  expect(terminals[0].options.fontSize).toBe(16)
+  expect(terminals[0].options.fontFamily).toMatch(/^"JetBrains Mono"/)
 })
 
 

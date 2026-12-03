@@ -10,17 +10,25 @@ path = "src/main.rs"
 required-features = ["desktop"]
 
 [features]
-desktop = ["dep:tauri", "dep:tauri-build", "dep:arboard", "dep:rfd"]
+desktop = ["dep:tauri", "dep:tauri-build", "dep:arboard", "dep:rfd", "dep:reqwest"]
 custom-protocol = ["desktop", "tauri/custom-protocol"]
 
 [dependencies]
+dom_query = "0.30"
+url = "2"
 portable-pty = "0.9.0"
+regex = "1"
+reqwest = { version = "0.13", default-features = false, features = ["json", "native-tls"], optional = true }
+rusqlite = "0.37"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 uuid = { version = "1", features = ["v4"] }
 tauri = { version = "=2.12.6", optional = true }
 arboard = { version = "3.7", default-features = false, optional = true }
 rfd = { version = "0.16", default-features = false, features = ["gtk3"], optional = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix = { version = "1", features = ["fs"] }
 
 [build-dependencies]
 tauri-build = { version = "=2.7.6", optional = true }

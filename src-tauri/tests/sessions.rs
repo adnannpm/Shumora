@@ -28,6 +28,15 @@ fn finished(events: &Receiver<Event>) -> Vec<(u64, String)> {
 }
 
 #[test]
+fn names_new_shell_tabs_new_cli() {
+    let sessions = Sessions::new(command("exit"), 512_000);
+    for _ in 0..2 {
+        let session = sessions.create(Path::new("/tmp"), Agent::Shell).unwrap();
+        assert_eq!(session.name, "new CLI");
+    }
+}
+
+#[test]
 fn decodes_split_utf8_and_snapshots_ordered_output_before_exit() {
     let sessions = Sessions::new(
         command("printf '\\303'; sleep .1; printf '\\251done'"),

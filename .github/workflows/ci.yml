@@ -19,15 +19,6 @@ jobs:
           - os: ubuntu-24.04
             platform: linux
             arch: x64
-          - os: windows-2022
-            platform: win
-            arch: x64
-          - os: macos-15
-            platform: mac
-            arch: arm64
-          - os: macos-15-intel
-            platform: mac
-            arch: x64
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -37,13 +28,13 @@ jobs:
         with:
           node-version: '24'
           cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install Linux Tauri development libraries
+        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev libsqlite3-dev libssl-dev xdg-utils
       - run: npm ci
       - run: npm test
+      - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
       - run: npm run build
-      - name: Validate unpacked application (no signing or publishing)
-        env:
-          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-        run: npx --no-install electron-builder --dir --${{ matrix.platform }} --${{ matrix.arch }} --publish never
   # Preserve the required check name while aggregating all release platforms.
   verify:
     needs: [platform]

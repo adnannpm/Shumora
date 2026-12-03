@@ -19,7 +19,7 @@ const pluginCatalog = [
 ] as const
 const pluginCategories = { '': 'All categories', agent: 'AI agents', gateway: 'Gateways', runtime: 'Runtimes', manager: 'Package managers' } as const
 
-export function Library({ onPluginStatus, initialPlugin = null, initialPackage, initialType = '' }: { initialType?: '' | 'skill'; initialPackage?: string; onPluginStatus?: (plugin: RouterPlugin) => void; initialPlugin?: 'pi' | 'opencode' | '9router' | 'node' | ManagerPluginId | null }) {
+export function Library({ onPluginStatus, initialPlugin = null, initialPackage, initialType = '', browseOnly = false }: { browseOnly?: boolean; initialType?: '' | 'skill'; initialPackage?: string; onPluginStatus?: (plugin: RouterPlugin) => void; initialPlugin?: 'pi' | 'opencode' | '9router' | 'node' | ManagerPluginId | null }) {
   const { t } = useLanguage()
   const [details, setDetails] = useState<'9router' | 'pi' | 'node' | 'opencode' | ManagerPluginId | null>(initialPlugin)
   const [packageTarget, setPackageTarget] = useState<string | undefined>(initialPackage)
@@ -48,14 +48,15 @@ export function Library({ onPluginStatus, initialPlugin = null, initialPackage, 
   // footer) rather than nested inside the Library heading/tab shell.
   if (details === 'node') return <NodeDetails onBack={() => { setDetails(null); setTab('plugin') }} />
   if (details) return <RouterDetails key={details} pi={details === 'pi'} opencode={details === 'opencode'} managerId={['pnpm', 'bun', 'yarn'].includes(details) ? details as ManagerPluginId : undefined} onStatus={onPluginStatus} onBack={() => { setDetails(null); setTab('plugin') }} />
-  if (selectedPackage) return <PackageDetails key={selectedPackage.name} item={selectedPackage} onBack={() => { setSelectedPackage(undefined); setPackageTarget(undefined) }} />
+  if (selectedPackage) return <PackageDetails browseOnly={browseOnly} key={selectedPackage.name} item={selectedPackage} onBack={() => { setSelectedPackage(undefined); setPackageTarget(undefined) }} />
   return <main className="library-page flex min-w-0 flex-1 flex-col">
-    <header className="toolbar"><h1>{t("Library")}</h1><LibraryUpdates onView={item => item.kind === 'package' ? setPackageTarget(item.name) : setDetails(item.id as 'pi' | '9router' | 'opencode')} /></header>
+    <header className="toolbar"><h1>{t("Library")}</h1>{!browseOnly && <LibraryUpdates onView={item => item.kind === 'package' ? setPackageTarget(item.name) : setDetails(item.id as 'pi' | '9router' | 'opencode')} />}</header>
+    {browseOnly && <p role="status" className="exit-note">Package browsing and installation status are available. Installing packages and managing plugins are not available in this preview.</p>}
     {packageError && <p className="plugin-error" role="alert">{t(packageError)}</p>}
     <Tabs.Root value={tab} onValueChange={({ value }) => setTab(value)} variant="line" fitted lazyMount unmountOnExit colorPalette="brand" className="library-tabs">
       <Tabs.List aria-label={t("Library categories")} className="library-tablist">
         <Tabs.Trigger value="package">{t("Packages")}</Tabs.Trigger>
-        <Tabs.Trigger value="plugin">{t("Plugins")}</Tabs.Trigger>
+        <Tabs.Trigger value="plugin" disabled={browseOnly}>{t("Plugins")}</Tabs.Trigger>
         <Tabs.Indicator />
       </Tabs.List>
       <Tabs.Content value="package" className="library-content">

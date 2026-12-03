@@ -2,7 +2,8 @@ import { useLanguage } from './Language'
 import { useEffect, useId, useRef, useState } from 'react'
 import { Button, Dialog, Portal } from '@chakra-ui/react'
 import { DataSkeleton } from './DataSkeleton'
-export function RouterAuth({ onChange }: { onChange: () => void }) {
+import type { RouterAuthAPI } from '../../shared/types'
+export function RouterAuth({ onChange, api = window.plugins }: { onChange: () => void; api?: RouterAuthAPI }) {
   const { t } = useLanguage()
   const [checking, setChecking] = useState(true)
   const [authenticated, setAuthenticated] = useState(false)
@@ -23,20 +24,20 @@ export function RouterAuth({ onChange }: { onChange: () => void }) {
   useEffect(() => {
     let active = true
     async function check() {
-      try { const state = await window.plugins.routerAuthStatus(); if (active) setAuthenticated(state.authenticated) } catch { if (active) setAuthenticated(false) } finally { if (active) setChecking(false) }
+      try { const state = await api.routerAuthStatus(); if (active) setAuthenticated(state.authenticated) } catch { if (active) setAuthenticated(false) } finally { if (active) setChecking(false) }
     }
     void check()
     const timer = setInterval(() => void check(), 15000)
     return () => { active = false; clearInterval(timer) }
-  }, [])
+  }, [api])
   async function submit() {
     if (submitting.current || !password) return
     submitting.current = true
     setBusy(true); setError(''); setShowPassword(false); setCapsLock(false)
     const value = password; setPassword('')
-    try { await window.plugins.routerLogin(value); setAuthenticated(true); setOpen(false); onChange() }
+    try { await api.routerLogin(value); setAuthenticated(true); setOpen(false); onChange() }
     catch (e) {
-      const message = e instanceof Error ? e.message : ''
+      const message = e instanceof Error ? e.message : String(e)
       setError(message.includes('Incorrect dashboard password') ? 'Incorrect dashboard password. Check it before retrying to avoid lockout.' : message.includes('Too many login attempts') ? 'Too many login attempts. Wait before trying again.' : message.includes('Password login is unavailable') ? 'Password login is unavailable. SSO-only dashboard login is not supported here yet.' : 'Could not sign in. Check that 9router is running and the password is correct.')
     } finally {
       submitting.current = false
@@ -47,7 +48,7 @@ export function RouterAuth({ onChange }: { onChange: () => void }) {
   async function logout() {
     if (busy) return
     setBusy(true); setError('')
-    try { await window.plugins.routerLogout(); setAuthenticated(false); setLogoutOpen(false); onChange() }
+    try { await api.routerLogout(); setAuthenticated(false); setLogoutOpen(false); onChange() }
     catch { setError('Could not sign out. Check that 9router is running and try again.') }
     finally { setBusy(false) }
   }

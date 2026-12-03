@@ -5,7 +5,7 @@ export interface Session {
   id: string
   name: string
   cwd: string
-  agent: TerminalAgent
+  agent: TerminalAgent | 'shell'
   status: 'running' | 'exited' | 'error'
   generation: number
   activity?: AgentActivity
@@ -66,7 +66,15 @@ export interface GitAskPassResponse {
   canceled?: boolean
   skip?: boolean
 }
+export interface RouterAuthAPI {
+  routerAuthStatus(): Promise<{ authenticated: boolean; required: boolean }>
+  routerLogin(password: string): Promise<void>
+  routerLogout(): Promise<void>
+}
+
 export interface WorkspaceAPI {
+  routerAuth?: RouterAuthAPI
+  importElectronTabs?(): Promise<number | null>
   skillStatus?(): Promise<Record<string, number>>
   onSkillsChange?(callback: (counts: Record<string, number>) => void): () => void
   notificationsEnabled?(): Promise<boolean>

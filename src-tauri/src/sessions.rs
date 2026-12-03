@@ -21,18 +21,21 @@ const MAX_SESSIONS: usize = 32;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Agent {
+    Shell,
     Pi,
     OpenCode,
 }
 impl Agent {
     pub fn executable(self) -> &'static str {
         match self {
+            Self::Shell => "shell",
             Self::Pi => "pi",
             Self::OpenCode => "opencode",
         }
     }
     fn label(self) -> &'static str {
         match self {
+            Self::Shell => "new CLI",
             Self::Pi => "Pi",
             Self::OpenCode => "OpenCode",
         }
@@ -178,6 +181,9 @@ impl Sessions {
             .map(|e| e.session.clone())
             .collect()
     }
+    pub fn cwd(&self, id: &str) -> Result<PathBuf, String> {
+        Ok(self.state.lock().unwrap().entry(id)?.session.cwd.clone())
+    }
     pub fn snapshot(&self, id: &str) -> Result<Snapshot, String> {
         let mut state = self.state.lock().unwrap();
         let entry = state.entry(id)?;
@@ -199,9 +205,13 @@ impl Sessions {
             if state.entries.len() >= MAX_SESSIONS {
                 return Err("Maximum of 32 terminal sessions".into());
             }
-            let count = &mut state.next_names[usize::from(agent == Agent::OpenCode)];
-            *count += 1;
-            let name = format!("{} {}", agent.label(), count);
+            let name = if agent == Agent::Shell {
+                agent.label().into()
+            } else {
+                let count = &mut state.next_names[usize::from(agent == Agent::OpenCode)];
+                *count += 1;
+                format!("{} {}", agent.label(), count)
+            };
             state.entries.push(Entry {
                 session: Session {
                     id: id.clone(),
@@ -232,13 +242,12 @@ impl Sessions {
             let id = tab.id.clone();
             {
                 let mut state = self.state.lock().unwrap();
-                state.next_names[usize::from(tab.agent == Agent::OpenCode)] += 1;
                 state.entries.push(Entry {
                     session: Session {
                         id: id.clone(),
                         name: tab.name,
                         cwd: tab.cwd,
-                        agent: tab.agent,
+                        agent: Agent::Shell,
                         status: Status::Exited,
                         generation: 0,
                         error: None,
