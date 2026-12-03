@@ -152,7 +152,21 @@ async function selectMenuItem(item: HTMLElement) {
   fireEvent.click(item)
 }
 
-it('opens only Pi and OpenCode and creates in the clicked group folder without changing Settings', async () => {
+it('opens a system shell from the launcher with neither agent installed', async () => {
+  const api = setup(1, true, 'shell')
+  await screen.findByRole('tab', { name: 'Pi 1' })
+  vi.mocked(window.terminalAgent!.status).mockResolvedValue({
+    active: 'pi', canChange: true, installed: { pi: false, opencode: false }
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'New session options in group 1' }))
+  await waitFor(() => expect(screen.getByRole('menuitem', { name: 'Pi' }).hasAttribute('data-disabled')).toBe(true))
+  await selectMenuItem(screen.getByRole('menuitem', { name: 'System shell' }))
+  await screen.findByRole('tab', { name: 'new CLI' })
+  expect(api.create).toHaveBeenCalledWith('/tmp')
+  expect(window.terminalAgent!.select).not.toHaveBeenCalled()
+})
+
+it('lists shell and agent options and creates in the clicked group folder without changing Settings', async () => {
   const api = setup()
   await screen.findByRole('tab', { name: 'Pi 1' })
   fireEvent.click(screen.getByRole('button', { name: 'New terminal in folder…' }))
@@ -164,7 +178,7 @@ it('opens only Pi and OpenCode and creates in the clicked group folder without c
   fireEvent.click(trigger)
   const code = await screen.findByRole('menuitem', { name: 'OpenCode' })
   await waitFor(() => expect(code.hasAttribute('data-disabled')).toBe(false))
-  expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual(['Pi', 'OpenCode'])
+  expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual(['System shell', 'Pi', 'OpenCode'])
   await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('menu')))
 
   await selectMenuItem(code)

@@ -2,7 +2,7 @@ import { useLanguage } from './Language'
 import { lazy, Suspense, useEffect, useReducer, useRef, useState, type CSSProperties } from 'react'
 import { Button, Dialog, Menu, Portal } from '@chakra-ui/react'
 import type { Session } from '../../shared/types'
-import { TERMINAL_AGENTS, TERMINAL_AGENT_LABELS, type TerminalAgent, type TerminalAgentState } from '../../shared/terminal-agent'
+import { TERMINAL_AGENTS, TERMINAL_AGENT_LABELS, isTerminalAgent, type TerminalAgent, type TerminalAgentState } from '../../shared/terminal-agent'
 import { TerminalPane } from './TerminalPane'
 import { WindowControls } from './WindowControls'
 import { GitReviewButton } from './GitReview'
@@ -380,7 +380,7 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
                 }
               }}
               positioning={{ placement: 'bottom-end' }}
-              onSelect={({ value }) => void createSession({ group: index, agent: value as TerminalAgent })}
+              onSelect={({ value }) => void createSession({ group: index, agent: isTerminalAgent(value) ? value : undefined })}
             >
               <Menu.Trigger asChild>
                 <button type="button" className="layout-icon-button" disabled={busy} aria-label={t("New session options in group {number}", { number: index + 1 })}>
@@ -390,6 +390,7 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
               <Portal>
                 <Menu.Positioner>
                   <Menu.Content minW="140px">
+                    <Menu.Item value="shell" disabled={busy}>{t("System shell")}</Menu.Item>
                     {TERMINAL_AGENTS.map(agent => (
                       <Menu.Item key={agent} value={agent} disabled={busy || !launcherStatus?.installed[agent]}>
                         {TERMINAL_AGENT_LABELS[agent]}
@@ -420,7 +421,7 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
             if (![less, more, 'Home', 'End'].includes(event.key)) return
             event.preventDefault(); dispatch({ type: 'resize', path: separator.path, ratio: event.key === 'Home' ? 25 : event.key === 'End' ? 75 : separator.ratio + (event.key === more ? 5 : -5) })
           }} />)}
-        {!sessions.length && <div className="empty-state" style={position(0, 2)}><div><h2>{t("No open sessions")}</h2><p>{t("Create a Pi session to start working.")}</p><Button colorPalette="brand" size="sm" disabled={busy} onClick={() => requestSession(0)}>{t("New session")}</Button></div></div>}
+        {!sessions.length && <div className="empty-state" style={position(0, 2)}><div><h2>{t("No open sessions")}</h2><p>{t("Open a system shell to start working.")}</p><Button colorPalette="brand" size="sm" disabled={busy} onClick={() => requestSession(0)}>{t("New session")}</Button></div></div>}
       </div>
       <footer className="statusbar"><span>{sessions.filter(s => s.status === 'running').length} {t("processes running")}</span><span>{split ? t("{count} groups", { count: layout.groups.length }) : t("Single group")} {t("· Hidden sessions keep running")}</span></footer>
     </main>
