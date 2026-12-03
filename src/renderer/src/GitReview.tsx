@@ -63,8 +63,8 @@ const lines = (changes: GitFileChange[], key: 'insertions' | 'deletions') =>
   changes.reduce((n, c) => n + (c.stagedStats?.[key] ?? 0) + (c.unstagedStats?.[key] ?? 0), 0)
 
 /** Workspace toolbar control for the focused session's repo: branch switcher plus review dialog. */
-export function GitReviewButton({ sessionId, sessionName, visible, sessions = [], manualGitMessages = false }: { sessionId: string; sessionName?: string; visible: boolean; sessions?: Session[]; manualGitMessages?: boolean }) {
-  const [open, setOpen] = useState<'review' | 'branch'>()
+export function GitReviewButton({ sessionId, sessionName, visible, sessions = [], manualGitMessages = false, onOpenWorktree }: { sessionId: string; sessionName?: string; visible: boolean; sessions?: Session[]; manualGitMessages?: boolean; onOpenWorktree?: (path: string) => Promise<void> }) {
+  const [open, setOpen] = useState<'review' | 'branch' | 'worktree'>()
   const { status, error, refresh } = useGitStatus(sessionId, visible || !!open)
   if (!status?.isRepo) return <div className="git-control" role="group" aria-label="Source control">
     <Button size="xs" variant="outline" className="git-button" disabled={!error} onClick={() => void refresh()} title={error || 'Open a terminal in a Git repository to review changes'}>
@@ -82,14 +82,74 @@ export function GitReviewButton({ sessionId, sessionName, visible, sessions = []
     <Button size="xs" variant="outline" className={`git-button ${count ? 'dirty' : ''}`} onClick={() => setOpen('review')} title={(count ? `Review ${count} changed file${count === 1 ? '' : 's'}` : 'Working tree clean') + scope}>
       {count > 0 ? <span className="git-count">{count} · <span className="git-plus">+{lines(status.changes, 'insertions')}</span> <span className="git-minus">−{lines(status.changes, 'deletions')}</span></span> : <span className="git-clean">clean</span>}
     </Button>
-    {open === 'review' && <GitReviewDialog manualGitMessages={manualGitMessages} sessionId={sessionId} status={status} error={error} refresh={refresh} onClose={() => setOpen(undefined)} />}
+    {open === 'worktree' && onOpenWorktree && <WorktreeDialog sessionId={sessionId} sessions={sessions} onOpen={onOpenWorktree} onClose={() => setOpen(undefined)} />}
+    {open === 'review' && <GitReviewDialog onWorktree={onOpenWorktree && (() => setOpen('worktree'))} manualGitMessages={manualGitMessages} sessionId={sessionId} status={status} error={error} refresh={refresh} onClose={() => setOpen(undefined)} />}
     {open === 'branch' && <BranchDialog sessionId={sessionId} status={status} others={sessionsInRepo(sessions, status.root, sessionId)} self={sessions.find((s) => s.id === sessionId)} refresh={refresh} onClose={() => setOpen(undefined)} />}
   </div>
 }
 
+function WorktreeDialog({ sessionId, sessions, onOpen, onClose }: {
+  sessionId: string; sessions: Session[]; onOpen: (path: string) => Promise<void>; onClose: () => void
+}) {
+  const [repoId, setRepoId] = useState(sessionId)
+  const [repo, setRepo] = useState<{ root: string; branches: GitBranches }>()
+  const [base, setBase] = useState('HEAD')
+  const [branch, setBranch] = useState('')
+  const [destination, setDestination] = useState('')
+  const [created, setCreated] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    let active = true
+    async function load() {
+      const status = await window.workspace.gitStatus(repoId)
+      if (!status.root) throw new Error('Choose a terminal in a Git repository')
+      const branches = await window.workspace.gitBranches(repoId)
+      if (active) setRepo({ root: status.root, branches })
+    }
+    void load().catch(e => { if (active) setError(String(e)) })
+    return () => { active = false }
+  }, [repoId])
+  async function submit() {
+    if (busy || !repo) return
+    setBusy(true); setError('')
+    try {
+      if (created) { await onOpen(created); onClose() }
+      else setCreated(await window.workspace.gitCreateWorktree(repoId, repo.root, branch, base || null, destination))
+    } catch (e) { setError(String(e)) } finally { setBusy(false) }
+  }
+  return <Dialog.Root open placement="center" onOpenChange={({ open }) => { if (!open && !busy) onClose() }}>
+    <Portal><Dialog.Backdrop /><Dialog.Positioner><Dialog.Content className="git-review git-branches">
+      <Dialog.Header><Dialog.Title>New worktree</Dialog.Title></Dialog.Header>
+      <Dialog.Body className="git-branch-body">
+        {created ? <p>Created {branch} in {created}</p> : <>
+          <label>Repository terminal <select disabled={busy} value={repoId} onChange={e => {
+            setRepo(undefined); setRepoId(e.target.value); setBranch(''); setBase('HEAD'); setDestination(''); setError('')
+          }}>{sessions.map(s => <option key={s.id} value={s.id}>{s.name} · {s.cwd}</option>)}</select></label>
+          <label>Base <select disabled={busy} value={base} onChange={e => { setBase(e.target.value); setBranch('') }}>
+            <option value="HEAD">Current HEAD</option><option value="">Use existing local branch</option>
+            {repo?.branches.local.map(b => <option key={b.name} value={'refs/heads/' + b.name}>{b.name}</option>)}
+            {repo?.branches.remote.map(b => <option key={b.name} value={'refs/remotes/' + b.name}>{b.name} (remote)</option>)}
+          </select></label>
+          {base ? <label>New branch <input disabled={busy} value={branch} onChange={e => setBranch(e.target.value)} /></label>
+            : <label>Local branch <select disabled={busy} value={branch} onChange={e => setBranch(e.target.value)}>
+                <option value="">Choose a branch</option>{repo?.branches.local.map(b => <option key={b.name}>{b.name}</option>)}
+              </select></label>}
+          <label>Destination folder <input disabled={busy} placeholder="Absolute path to a new folder" value={destination} onChange={e => setDestination(e.target.value)} /></label>
+          {repo && branch && destination && <p>Repository {repo.root} · {branch}{base && ' from ' + base} → {destination}</p>}
+        </>}
+        {error && <p role="alert">{error}</p>}
+      </Dialog.Body>
+      <Dialog.Footer><Button disabled={busy} onClick={onClose}>Close</Button>
+        <Button disabled={busy || !repo || !branch || !destination} onClick={() => void submit()}>{created ? 'Open in terminal' : 'Create worktree'}</Button>
+      </Dialog.Footer>
+    </Dialog.Content></Dialog.Positioner></Portal>
+  </Dialog.Root>
+}
+
 interface Selection { path: string; area: GitDiffArea }
 
-function GitReviewDialog({ sessionId, status, error, refresh, onClose, manualGitMessages }: { sessionId: string; status: GitRepoStatus; error: string; refresh: () => Promise<void>; onClose: () => void; manualGitMessages: boolean }) {
+function GitReviewDialog({ onWorktree, sessionId, status, error, refresh, onClose, manualGitMessages }: { onWorktree?: () => void; sessionId: string; status: GitRepoStatus; error: string; refresh: () => Promise<void>; onClose: () => void; manualGitMessages: boolean }) {
   const staged = status.changes.filter((c) => c.staged)
   const unstaged = status.changes.filter((c) => c.unstaged)
   const [selected, setSelected] = useState<Selection>()
@@ -168,6 +228,7 @@ function GitReviewDialog({ sessionId, status, error, refresh, onClose, manualGit
       <Dialog.Header className="git-review-header">
         <Dialog.Title>Source control <span className="git-branch">⎇ {status.detached ? 'HEAD (detached)' : status.branch}{status.operation ? ` · ${status.operation} in progress` : ''}</span></Dialog.Title>
         <div className="git-review-actions">
+          {onWorktree && <Button size="xs" variant="outline" onClick={onWorktree}>New worktree</Button>}
           {status.lastCommit && (
             <div className="git-last-commit" title={`Latest commit: ${status.lastCommit.hash} · ${status.lastCommit.subject} (${status.lastCommit.date})`}>
               <span className="git-last-commit-icon" aria-hidden="true">⦿</span>

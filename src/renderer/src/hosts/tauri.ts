@@ -38,6 +38,7 @@ export function createTauriWorkspace(call: typeof invoke) {
     },
     gitAskPassReply: response => call('git_askpass_reply', { response }),
     gitBranches: id => call('git_branches', { id }),
+    gitCreateWorktree: (id, repository, branch, base, destination) => call('git_create_worktree', { id, repository, branch, base, destination }),
     gitSwitch: (id, branch, options) => call('git_switch', { id, branch, options })
   }
   return { workspace, dispatch: (event: SessionEvent) => { for (const listener of listeners) listener(event) } }
