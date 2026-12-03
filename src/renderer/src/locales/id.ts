@@ -409,6 +409,7 @@ export const indonesian: Record<string, string> = {
   'Terminal layout': 'Tata letak terminal', 'New terminal': 'Terminal baru', 'New terminal in folder…': 'Terminal baru di folder…',
   'Active terminal folder. Click to open a new terminal in another folder.': 'Folder terminal aktif. Klik untuk membuka terminal baru di folder lain.',
   'Loading folder…': 'Memuat folder…', 'Split right': 'Bagi ke kanan', 'Split down': 'Bagi ke bawah', '+ Split right': '+ Bagi ke kanan', '+ Split down': '+ Bagi ke bawah',
+  'Zoom active pane': 'Perbesar panel aktif', 'Restore panes': 'Pulihkan panel',
   'New session in split right': 'Sesi baru di bagian kanan', 'New session in split down': 'Sesi baru di bagian bawah', 'Merge groups': 'Gabungkan grup',
   'Dismiss': 'Tutup', 'Rename terminal': 'Ganti nama terminal', 'New session': 'Sesi baru', 'Move active tab to other group': 'Pindahkan tab aktif ke grup lain',
   'Resize terminal groups': 'Ubah ukuran grup terminal', 'No open sessions': 'Tidak ada sesi terbuka', 'Create a Pi session to start working.': 'Buat sesi Pi untuk mulai bekerja.',
