@@ -37,6 +37,7 @@ function setup(count = 1, approved = true, defaultAgent: Session['agent'] = 'pi'
     gitBranches: vi.fn(),
     gitSwitch: vi.fn(),
     list: vi.fn(async () => sessions),
+    creationFolder: vi.fn(async id => sessions.find(s => s.id === id)!.cwd),
     create: vi.fn(async (cwd = '/tmp', agent: Session['agent'] = defaultAgent) => {
       const n = ++counter
       const s: Session = {
@@ -442,13 +443,18 @@ it('collapses a group after its last tab closes without closing the remaining pr
 })
 it('explicitly creates a split partner when only one tab exists', async () => {
   const api = setup(); await screen.findByRole('tab', { name: 'Pi 1' })
+  vi.mocked(api.creationFolder).mockImplementation(async id => id === '1' ? '/left pane' : '/right pane')
   fireEvent.click(screen.getByRole('button', { name: 'New session in split right' }))
   await screen.findByRole('tab', { name: 'Pi 2' })
-  expect(api.create).toHaveBeenCalledTimes(1)
+  expect(api.create).toHaveBeenLastCalledWith('/left pane')
+  await launchCli(2)
+  await screen.findByRole('tab', { name: 'Pi 3' })
+  expect(api.create).toHaveBeenLastCalledWith('/right pane')
   expect(screen.getAllByRole('tablist')).toHaveLength(2)
   fireEvent.click(screen.getByRole('button', { name: 'New terminal in folder…' }))
   await screen.findByRole('tab', { name: 'Pi 3' })
-  expect(api.create).toHaveBeenLastCalledWith('/project')
+  await waitFor(() => expect(api.create).toHaveBeenLastCalledWith('/project'))
+  expect(api.creationFolder).toHaveBeenCalledTimes(2)
 })
 it('opens only rename and duplicate on right click and renames the selected tab', async () => {
   const api = setup(2)

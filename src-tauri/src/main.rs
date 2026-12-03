@@ -524,6 +524,10 @@ fn session_subscribe(state: State<'_, Desktop>, channel: Channel<Event>) {
     });
 }
 #[tauri::command]
+fn session_creation_folder(state: State<'_, Desktop>, id: String) -> Result<PathBuf, String> {
+    state.sessions.creation_folder(&id)
+}
+#[tauri::command]
 fn session_create(
     state: State<'_, Desktop>,
     cwd: Option<PathBuf>,
@@ -765,6 +769,7 @@ fn main() {
             session_list,
             import_electron_tabs,
             session_subscribe,
+            session_creation_folder,
             session_create,
             session_snapshot,
             session_input,

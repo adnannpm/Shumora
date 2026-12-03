@@ -250,7 +250,10 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
     setBusy(true)
     setError('')
     try {
-      const cwd = selectedFolder ?? (chooseFolder ? await window.workspace.chooseFolder(groupFolder(group)) : groupFolder(group))
+      const source = groupActiveSession(group)
+      const cwd = selectedFolder ?? (chooseFolder
+        ? await window.workspace.chooseFolder(groupFolder(group))
+        : source ? await window.workspace.creationFolder(source.id) : folder)
       if (cwd === null) return
       setCreatingGroup(group)
       const session = agent === undefined ? await window.workspace.create(cwd) : await window.workspace.create(cwd, agent)
