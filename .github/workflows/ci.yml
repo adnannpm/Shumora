@@ -44,7 +44,7 @@ jobs:
           GDK_BACKEND: x11
           LIBGL_ALWAYS_SOFTWARE: "1"
           NO_AT_BRIDGE: "0"
-        run: dbus-run-session -- xvfb-run -a -s "-screen 0 1440x900x24 -nolisten tcp" /usr/bin/python3 scripts/linux-window-reconnect.py src-tauri/target/debug/shumora-tauri
+        run: xvfb-run -a -s "-screen 0 1440x900x24 -nolisten tcp" dbus-run-session -- /usr/bin/python3 scripts/linux-window-reconnect.py src-tauri/target/debug/shumora-tauri
   # Preserve the required check name while aggregating all release platforms.
   verify:
     needs: [platform]

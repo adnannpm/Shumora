@@ -9,7 +9,7 @@ import tempfile
 import time
 
 import pyatspi
-from Xlib import X, display, protocol
+from Xlib import X, display
 
 
 def until(label, check, timeout=30):
@@ -32,18 +32,34 @@ def main_window(ui, screen):
 
 
 def close_window(ui, screen, window, choice):
-    window.send_event(protocol.event.ClientMessage(
-        window=window, client_type=screen.intern_atom("WM_PROTOCOLS"),
-        data=(32, [screen.intern_atom("WM_DELETE_WINDOW"), X.CurrentTime, 0, 0, 0])))
-    screen.sync()
+    def dialog_or_click_close():
+        for child in screen.screen().root.query_tree().children:
+            if child.get_wm_name() == "Close Shumora?" and child.get_attributes().map_state == X.IsViewable:
+                return child
+        assert ui.poll() is None, f"Desktop exited before showing {choice}"
+        # Exercise the renderer's Close window button in the upper-right title bar.
+        subprocess.run(["xdotool", "mousemove", "--window", str(window.id),
+                        str(window.get_geometry().width - 28), "21", "click", "1"], check=True)
+        time.sleep(0.4)
+    dialog_window = until("native close dialog", dialog_or_click_close)
+    print(f"Native close dialog opened for {choice}", flush=True)
 
     def button():
+        # GTK may export a message dialog with the prompt as its accessible
+        # name instead of its X11 title. Search the native dialog's button.
         for app in pyatspi.Registry.getDesktop(0):
             for dialog in app:
-                if dialog.name == "Close Shumora?":
-                    return pyatspi.findDescendant(dialog, lambda node:
+                if dialog.getRole() in (pyatspi.ROLE_DIALOG, pyatspi.ROLE_ALERT) or dialog.name == "Close Shumora?":
+                    match = pyatspi.findDescendant(dialog, lambda node:
                         node.getRole() == pyatspi.ROLE_PUSH_BUTTON and node.name == choice)
-    action = until(choice, button).queryAction()
+                    if match:
+                        return match
+    try:
+        action = until(choice, button).queryAction()
+    except AssertionError:
+        print("X11 dialog", dialog_window.get_wm_name(), "AT-SPI windows",
+              [(app.name, [(w.name, w.getRoleName()) for w in app]) for app in pyatspi.Registry.getDesktop(0)])
+        raise
     assert action.doAction(0), f"Could not activate {choice}"
     assert ui.wait(timeout=30) == 0
 
