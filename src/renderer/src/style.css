@@ -758,6 +758,12 @@ h1 { margin: 0; font-size: 16px; font-weight: 650; letter-spacing: -.3px; }
 .terminal-pane { position: relative; flex: 1; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; background: var(--terminal-background, #282c34); color-scheme: dark; }
 .pane-header { display: flex; align-items: center; min-height: 30px; padding: 4px 12px; background: #23272e; color: #eaeaea; border-bottom: 1px solid #3b4048; }
 .pane-header > div { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.pane-scrollback-button { flex: 0 1 auto; min-width: 0; margin-inline-start: auto; padding: 2px 0 2px 8px; color: #b8c5d7; font-size: 11px; border-radius: 3px; cursor: pointer; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.pane-scrollback-button:not(:disabled):hover, .pane-scrollback-button:focus-visible { color: #fff; text-decoration: underline; }
+.pane-scrollback-button:disabled { opacity: .55; cursor: default; }
+.pane-scrollback-description { margin-bottom: 8px; }
+.pane-scrollback-description span { display: block; }
+.pane-scrollback-text { width: 100%; height: min(55vh, 32rem); padding: 8px; resize: none; border: 1px solid currentColor; border-radius: 6px; font: 13px/1.45 ui-monospace, monospace; }
 .pane-header strong { font-size: 12px; font-weight: 600; white-space: nowrap; }
 .pane-state { color: #a2afc1; font-size: 11px; }
 .pane-cwd { color: #a2afc1; font-size: 11px; font-family: "Cascadia Code", Consolas, monospace; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
