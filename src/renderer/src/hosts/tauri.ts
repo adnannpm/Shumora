@@ -2,6 +2,16 @@ import { invoke, Channel } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { applyLocalTerminalAppearance, type LocalTerminalAppearance } from '../theme'
 import type { GitAskPassRequest, SessionEvent, WorkspaceAPI } from '../../../shared/types'
+import type { LauncherProfilesAPI } from '../../../shared/launcher-profiles'
+
+export function createTauriLauncherProfiles(call: typeof invoke): LauncherProfilesAPI {
+  return {
+    list: () => call('launcher_profiles'),
+    save: (profile, id) => call('save_launcher_profile', { id, profile }),
+    remove: id => call('delete_launcher_profile', { id }),
+    launch: (id, cwd) => call('session_launch_profile', { id, cwd })
+  }
+}
 
 export function createTauriWorkspace(call: typeof invoke) {
   const listeners = new Set<(event: SessionEvent) => void>()
@@ -54,6 +64,7 @@ export async function installTauriHost() {
   await listen<GitAskPassRequest>('shumora-askpass', event => { for (const callback of prompts) callback(event.payload) })
   workspace.onGitAskPass = callback => { prompts.add(callback); return () => { prompts.delete(callback) } }
   window.workspace = workspace
+  window.launcherProfiles = createTauriLauncherProfiles(invoke)
   const packageMutationUnavailable = async (): Promise<never> => { throw new Error('In-app package modifications are not available yet.') }
   window.packages = {
     catalog: query => invoke('package_catalog', { query }),

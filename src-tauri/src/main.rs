@@ -1,10 +1,11 @@
 use portable_pty::CommandBuilder;
+use serde::Serialize;
 use shumora_tauri::{
     askpass::{self, Bridge, Broker, Reply},
     commit_message::checked_messages,
     diagnostics, git_review,
     packages::{self, remote as package_remote},
-    preferences::{AgentStatus, Preferences},
+    preferences::{AgentStatus, LauncherProfile, Preferences},
     router::Router,
     sessions::{Agent, Event, Session, Sessions, Snapshot, Status},
     terminal_appearance::{self, TerminalAppearance},
@@ -102,6 +103,12 @@ fn locate_agent(agent: Agent) -> Option<PathBuf> {
     locate_executable(agent.executable())
 }
 fn locate_executable(name: &str) -> Option<PathBuf> {
+    find_executable(name, |file| {
+        file.metadata()
+            .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+    })
+}
+fn find_executable(name: &str, is_executable: impl Fn(&Path) -> bool) -> Option<PathBuf> {
     let home = start_folder();
     let fallback = [
         home.join(".local/bin"),
@@ -113,13 +120,35 @@ fn locate_executable(name: &str) -> Option<PathBuf> {
         .chain(fallback)
         .filter(|dir| dir.is_absolute())
         .map(|dir| dir.join(name))
-        .find(|file| {
-            file.metadata()
-                .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
-        })
+        .find(|file| is_executable(file))
+}
+
+fn resolve_profile_executable(executable: &str) -> Result<PathBuf, String> {
+    let path = Path::new(executable);
+    let executable_file = |file: &Path| {
+        file.is_file() && rustix::fs::access(file, rustix::fs::Access::EXEC_OK).is_ok()
+    };
+    if path.is_absolute() {
+        return executable_file(path)
+            .then(|| path.to_owned())
+            .ok_or_else(|| format!("{} was not found or is not executable.", path.display()));
+    }
+    if executable.is_empty() || executable.contains('/') {
+        return Err("Enter an executable name or an absolute path.".into());
+    }
+    find_executable(executable, executable_file)
+        .ok_or_else(|| format!("{executable} is not executable in Shumora’s PATH. Use an absolute path if it is installed elsewhere."))
+}
+
+fn terminal_environment(command: &mut CommandBuilder) {
+    command.env("TERM", "xterm-256color");
+    command.env("COLORTERM", "truecolor");
 }
 
 fn launch(agent: Agent, cwd: &Path) -> Result<CommandBuilder, String> {
+    if agent == Agent::Custom {
+        return Err("Select a launcher profile to start a custom session.".into());
+    }
     let mut command = if agent == Agent::Shell {
         CommandBuilder::new_default_prog()
     } else {
@@ -128,9 +157,52 @@ fn launch(agent: Agent, cwd: &Path) -> Result<CommandBuilder, String> {
         CommandBuilder::new(path)
     };
     command.cwd(cwd);
-    command.env("TERM", "xterm-256color");
-    command.env("COLORTERM", "truecolor");
+    terminal_environment(&mut command);
     Ok(command)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LauncherProfileStatus {
+    id: String,
+    #[serde(flatten)]
+    profile: LauncherProfile,
+    unavailable_reason: Option<String>,
+}
+
+impl LauncherProfileStatus {
+    fn new(id: String, profile: LauncherProfile) -> Self {
+        let unavailable_reason = resolve_profile_executable(&profile.executable).err();
+        Self {
+            id,
+            profile,
+            unavailable_reason,
+        }
+    }
+}
+
+#[tauri::command]
+fn launcher_profiles(state: State<'_, Desktop>) -> Result<Vec<LauncherProfileStatus>, String> {
+    let profiles = state.preferences()?.launcher_profiles()?;
+    Ok(profiles
+        .into_iter()
+        .map(|(id, profile)| LauncherProfileStatus::new(id, profile))
+        .collect())
+}
+
+#[tauri::command]
+fn save_launcher_profile(
+    state: State<'_, Desktop>,
+    id: Option<String>,
+    profile: LauncherProfile,
+) -> Result<LauncherProfileStatus, String> {
+    let (id, profile) = state.preferences()?.save_launcher_profile(id, profile)?;
+    Ok(LauncherProfileStatus::new(id, profile))
+}
+
+#[tauri::command]
+fn delete_launcher_profile(state: State<'_, Desktop>, id: String) -> Result<(), String> {
+    state.preferences()?.delete_launcher_profile(&id)
 }
 
 #[tauri::command]
@@ -529,6 +601,9 @@ fn session_create(
     cwd: Option<PathBuf>,
     agent: Option<Agent>,
 ) -> Result<Session, String> {
+    if agent == Some(Agent::Custom) {
+        return Err("Select a launcher profile to start a custom session.".into());
+    }
     let _gate = state.editable_tabs()?;
     state.profile()?;
     let session = state.sessions.create(
@@ -536,6 +611,31 @@ fn session_create(
         agent.unwrap_or(Agent::Shell),
     )?;
     state.save_tabs()?;
+    Ok(session)
+}
+#[tauri::command]
+fn session_launch_profile(
+    state: State<'_, Desktop>,
+    cwd: Option<PathBuf>,
+    id: String,
+) -> Result<Session, String> {
+    let _gate = state.editable_tabs()?;
+    state.profile()?;
+    let profile = state.preferences()?.launcher_profile(&id)?;
+    let path = resolve_profile_executable(&profile.executable)?;
+    let mut command = CommandBuilder::new(path);
+    command.args(&profile.args);
+    terminal_environment(&mut command);
+    let session =
+        state
+            .sessions
+            .create_custom(&cwd.unwrap_or_else(start_folder), profile.name, command)?;
+    if let Err(error) = state.save_tabs() {
+        state.sessions.close(&session.id).map_err(|close_error| {
+            format!("Could not save the new tab ({error}) or close it ({close_error}).")
+        })?;
+        return Err(error);
+    }
     Ok(session)
 }
 #[tauri::command]
@@ -735,6 +835,9 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             agent_status,
             agent_select,
+            launcher_profiles,
+            save_launcher_profile,
+            delete_launcher_profile,
             workspace_diagnostics,
             scan_tool_cache,
             clear_tool_cache,
@@ -766,6 +869,7 @@ fn main() {
             import_electron_tabs,
             session_subscribe,
             session_create,
+            session_launch_profile,
             session_snapshot,
             session_input,
             session_resize,
