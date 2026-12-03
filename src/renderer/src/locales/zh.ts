@@ -1,5 +1,14 @@
 // Simplified Chinese UI copy. User content, package metadata and terminal output stay untouched.
 export const chinese: Record<string, string> = {
+  'Font family': '字体',
+  'Font size': '字号',
+  'Color palette': '配色方案',
+  'Grayscale': '灰度',
+  'Amber': '琥珀色',
+  'Terminal preview': '终端预览',
+  'Reset terminal appearance': '重置终端外观',
+  'Default': '默认',
+  'Auto follows your operating system’s theme.': '自动模式跟随操作系统主题。',
   'Optional skills': '可选技能',
   'Make your agent more capable': '让助手更得心应手',
   'This agent has no skills loaded. Add specialized instructions, or keep working without them.': '此助手尚未加载技能。你可以添加专项指引，也可以直接继续工作。',

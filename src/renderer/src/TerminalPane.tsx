@@ -1,3 +1,4 @@
+import { getTerminalAppearance, subscribeTerminalAppearance } from './theme'
 import { useLanguage } from './Language'
 import { useEffect, useRef, useState } from 'react'
 import { createTerminalEngine, type PaneTerminal } from './terminal-engine'
@@ -66,8 +67,17 @@ export function TerminalPane({ session, visible, focused, autoFocusBlocked = fal
         void window.workspace.resize(session.id, nextCols, nextRows).catch(report)
       }
       fit.current = resize
+      const applyAppearance = () => {
+        const { fontSize, fontFamily, filter } = getTerminalAppearance()
+        element.style.filter = filter
+        if (term.options.fontFamily !== fontFamily) term.options.fontFamily = fontFamily
+        if (term.options.fontSize !== fontSize) term.options.fontSize = fontSize
+        resize()
+      }
+      const unsubscribeAppearance = subscribeTerminalAppearance(applyAppearance)
+      applyAppearance()
       const observer = new ResizeObserver(resize)
-      teardown = () => { observer.disconnect(); input.dispose(); engine.dispose() }
+      teardown = () => { unsubscribeAppearance(); observer.disconnect(); input.dispose(); engine.dispose() }
       observer.observe(element)
       if (shouldFocus.current) term.focus()
       const initial = await snapshot

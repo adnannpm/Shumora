@@ -31,10 +31,64 @@ export function resolveTerminalAppearance(local?: LocalTerminalAppearance) {
   }
 }
 
-let appearance = resolveTerminalAppearance()
-export const getTerminalAppearance = () => appearance
+export const terminalFonts = ['JetBrains Mono', 'DejaVu Sans Mono', 'Menlo', 'Consolas'] as const
+export const terminalSizes = [10, 12, 14, 16, 18, 20, 24] as const
+// Apply display palettes to the entire canvas, including true-color applications.
+// Ghostty Web 0.4 resolves cell colors inside WASM when the terminal is created.
+export const displayPalettes = {
+  'Follow local Ghostty': 'none',
+  'Grayscale': 'grayscale(1)',
+  'Amber': 'grayscale(1) sepia(1) saturate(4)'
+} as const
+export interface TerminalPreferences {
+  font: string
+  size: number
+  palette: keyof typeof displayPalettes
+}
+export const terminalDefaults: TerminalPreferences = { font: '', size: 0, palette: 'Follow local Ghostty' }
+const storageKey = 'shumora.terminal-appearance'
 
-export function applyLocalTerminalAppearance(local: LocalTerminalAppearance) {
-  appearance = resolveTerminalAppearance(local)
+export function readTerminalPreferences(): TerminalPreferences {
+  try {
+    const saved = JSON.parse(window.localStorage.getItem(storageKey) ?? 'null')
+    return {
+      font: terminalFonts.some(font => font === saved?.font) ? saved.font : '',
+      size: terminalSizes.some(size => size === saved?.size) ? saved.size : 0,
+      palette: Object.hasOwn(displayPalettes, saved?.palette) ? saved.palette : terminalDefaults.palette
+    }
+  } catch { return terminalDefaults }
+}
+
+let preferences = readTerminalPreferences()
+let localAppearance: LocalTerminalAppearance | undefined
+function resolve() {
+  const base = resolveTerminalAppearance(localAppearance)
+  return {
+    ...base,
+    fontFamily: preferences.font ? `"${preferences.font}", ${base.fontFamily}` : base.fontFamily,
+    fontSize: preferences.size || base.fontSize,
+    filter: displayPalettes[preferences.palette]
+  }
+}
+let appearance = resolve()
+const listeners = new Set<() => void>()
+export const getTerminalAppearance = () => appearance
+export const getTerminalPreferences = () => preferences
+export function subscribeTerminalAppearance(listener: () => void) {
+  listeners.add(listener)
+  return () => { listeners.delete(listener) }
+}
+function publish() {
+  appearance = resolve()
   document.documentElement.style.setProperty('--terminal-background', appearance.theme.background)
+  listeners.forEach(listener => listener())
+}
+export function setTerminalPreferences(next: TerminalPreferences) {
+  preferences = next
+  try { window.localStorage.setItem(storageKey, JSON.stringify(next)) } catch { /* Keep session preferences. */ }
+  publish()
+}
+export function applyLocalTerminalAppearance(local: LocalTerminalAppearance) {
+  localAppearance = local
+  publish()
 }
