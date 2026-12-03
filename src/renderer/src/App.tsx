@@ -21,6 +21,7 @@ import type { RouterPlugin } from '../../shared/plugins'
 import { initialLayout, layoutRects, type Layout, type LayoutAction } from './layout'
 import { initialSpaces, spacesKey, spacesReducer } from './terminal-spaces'
 import { SpaceSidebar } from './SpaceSidebar'
+import { HarnessIcon } from './HarnessIcon'
 
 export default function App({ tauriPreview = false }: { tauriPreview?: boolean } = {}) {
   const { t } = useLanguage()
@@ -350,7 +351,7 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
                   setTabMenu({ id, group: index, x: event.clientX, y: event.clientY })
                 }} onDoubleClick={() => {
                   setTabMenu(null); endSlide(); dispatch({ type: 'select', group: index, id }); renameDone.current = false; setRenaming({ id, name: s.name })
-                }}><span className={`status-dot ${s.status}`} aria-hidden="true" /><span className="session-tab-name">{s.name}</span>{s.status === 'running' && s.activity && <span className={`agent-tab-status agent-${s.activity}`}>{t(({ working: 'Working', waiting: 'Waiting for input', done: 'Done', error: 'Agent error', disconnected: 'Status unavailable' })[s.activity])}</span>}{unread.includes(id) && <span className="agent-unread" aria-label={t('Unread agent update')}>●</span>}</button>}
+                }}><span className={`status-dot ${s.status}`} aria-hidden="true" /><HarnessIcon agent={s.agent} /><span className="session-tab-name">{s.name}</span>{s.status === 'running' && s.activity && <span className={`agent-tab-status agent-${s.activity}`}>{t(({ working: 'Working', waiting: 'Waiting for input', done: 'Done', error: 'Agent error', disconnected: 'Status unavailable' })[s.activity])}</span>}{unread.includes(id) && <span className="agent-unread" aria-label={t('Unread agent update')}>●</span>}</button>}
                 <button className="close-tab" aria-label={t("Close {name}", { name: s.name })} title={t("Close {name}", { name: s.name })} disabled={closing.includes(id)} onClick={() => { if (s.status === 'running') setCloseTarget(s); else void close(id) }}>×</button>
               </div>
             })}
@@ -377,10 +378,10 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
               <Portal>
                 <Menu.Positioner>
                   <Menu.Content minW="140px">
-                    <Menu.Item value="shell" disabled={busy}>CLI</Menu.Item>
+                    <Menu.Item value="shell" disabled={busy}><HarnessIcon agent="shell" />CLI</Menu.Item>
                     {(launcherStatus?.launchers ?? TERMINAL_AGENTS).map(agent => (
                       <Menu.Item key={agent} value={agent} disabled={busy || (!launcherStatus?.launchers && !launcherStatus?.installed[agent as keyof TerminalAgentState['installed']])}>
-                        {TERMINAL_AGENT_LABELS[agent]}
+                        <HarnessIcon agent={agent} />{TERMINAL_AGENT_LABELS[agent]}
                       </Menu.Item>
                     ))}
                   </Menu.Content>
