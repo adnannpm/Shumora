@@ -1,4 +1,5 @@
 import { Button, Dialog, Portal } from '@chakra-ui/react'
+import { PaneOutputSearch } from './PaneOutputSearch'
 import { getTerminalAppearance, subscribeTerminalAppearance } from './theme'
 import { useLanguage } from './Language'
 import { useEffect, useRef, useState } from 'react'
@@ -10,9 +11,12 @@ export function TerminalPane({ session, visible, focused, zoomed = false, autoFo
   const { t } = useLanguage()
   const [replay, setReplay] = useState<{ id: string; generation: number; truncated: boolean }>()
   const [scrollback, setScrollback] = useState<ScrollbackSnapshot>()
+  const [searchOpen, setSearchOpen] = useState(false)
+  const searchField = useRef<HTMLInputElement>(null)
+  const outputChanged = useRef<(() => void) | undefined>(undefined)
   const snapshotField = useRef<HTMLTextAreaElement>(null)
   const shouldFocus = useRef(false)
-  shouldFocus.current = visible && focused && !autoFocusBlocked && !scrollback
+  shouldFocus.current = visible && focused && !autoFocusBlocked && !scrollback && !searchOpen
   const host = useRef<HTMLDivElement>(null)
   const engineRef = useRef<Awaited<ReturnType<typeof createTerminalEngine>>>(undefined)
   const fit = useRef<(() => void) | null>(null)
@@ -25,7 +29,7 @@ export function TerminalPane({ session, visible, focused, zoomed = false, autoFo
   }, [session.status])
   useEffect(() => {
     setWaitingForOutput(true); setError('')
-    setReplay(undefined); setScrollback(undefined)
+    setReplay(undefined); setScrollback(undefined); setSearchOpen(false)
     const element = host.current!
     let disposed = false, ready = false, seq = 0
     let write: ((data: string) => void) | undefined
@@ -48,7 +52,10 @@ export function TerminalPane({ session, visible, focused, zoomed = false, autoFo
       if (!engine) return
       if (disposed) { engine.dispose(); return }
       const term = engine.terminal
-      write = engine.write
+      write = data => {
+        engine.write(data)
+        outputChanged.current?.()
+      }
       engineRef.current = engine
       term.options.disableStdin = !running.current
       engine.handleKey(terminalClipboardHandler(term, {
@@ -79,12 +86,14 @@ export function TerminalPane({ session, visible, focused, zoomed = false, autoFo
             if (disposed || getTerminalAppearance().fontFamily !== fontFamily) return
             term.options.fontFamily = fontFamily
             resize()
+            outputChanged.current?.()
           }
           if (document.fonts) void document.fonts.load(`${fontSize}px ${fontFamily}`).then(applyFont, applyFont)
           else applyFont()
         }
         if (term.options.fontSize !== fontSize) term.options.fontSize = fontSize
         resize()
+        outputChanged.current?.()
       }
       const unsubscribeAppearance = subscribeTerminalAppearance(applyAppearance)
       applyAppearance()
@@ -119,16 +128,37 @@ export function TerminalPane({ session, visible, focused, zoomed = false, autoFo
   }, [visible, focused, zoomed])
   useEffect(() => { if (!visible) setScrollback(undefined) }, [visible])
   const canOpenScrollback = replay?.id === session.id && replay.generation === session.generation
+  useEffect(() => { if (!visible || !focused) setSearchOpen(false) }, [visible, focused])
   const snapshotOpen = !!scrollback && visible && canOpenScrollback
-  return <><section className={`terminal-pane dark ${focused ? 'focused' : ''}`} style={{ display: visible ? 'flex' : 'none' }} onPointerDown={onFocus} aria-label={`${session.name} terminal`}>
+  const searchTerminal = canOpenScrollback && visible && focused && !snapshotOpen ? engineRef.current?.terminal : undefined
+  return <><section className={`terminal-pane dark ${focused ? 'focused' : ''}`} style={{ display: visible ? 'flex' : 'none' }} onPointerDown={onFocus} onKeyDownCapture={event => {
+    if (!searchTerminal || autoFocusBlocked || event.altKey || event.nativeEvent.isComposing ||
+        (!event.ctrlKey && !event.metaKey) || event.key.toLowerCase() !== 'f') return
+    event.preventDefault()
+    event.stopPropagation()
+    setSearchOpen(true)
+    searchField.current?.focus()
+  }} aria-label={`${session.name} terminal`}>
     <div className="pane-header">
       <div><span className={`status-dot ${session.status}`} /><strong>{session.name}</strong><span className="pane-state">{session.status === 'running' ? t("Running") : session.status === 'error' ? t("Failed") : t("Exited")}</span><span className="pane-cwd" title={session.cwd}>{session.cwd}</span></div>
-      <button type="button" className="pane-scrollback-button" title={t('Open scrollback as text')} aria-haspopup="dialog" disabled={!canOpenScrollback} onClick={() => {
-        if (!engineRef.current || !canOpenScrollback) return
-        if (!focused) onFocus()
-        setScrollback(engineRef.current.captureScrollback(replay.truncated))
-      }}>{t('Open scrollback as text')}</button>
+      <div className="pane-header-actions">
+        {focused && <button type="button" className="pane-find-button" disabled={!searchTerminal} onClick={() => {
+          setSearchOpen(true)
+          searchField.current?.focus()
+        }}>{t('Find output')}</button>}
+        <button type="button" className="pane-scrollback-button" title={t('Open scrollback as text')} aria-haspopup="dialog" disabled={!canOpenScrollback} onClick={() => {
+          if (!engineRef.current || !canOpenScrollback) return
+          if (!focused) onFocus()
+          setSearchOpen(false)
+          setScrollback(engineRef.current.captureScrollback(replay.truncated))
+        }}>{t('Open scrollback as text')}</button>
+      </div>
     </div>
+    {searchOpen && searchTerminal && host.current && <PaneOutputSearch searchField={searchField} outputChanged={outputChanged} term={searchTerminal}
+      host={host.current} close={() => {
+        setSearchOpen(false)
+        if (!autoFocusBlocked) searchTerminal.focus()
+      }} />}
     {(session.error || error) && <div className="terminal-error" role="alert"><strong>{t("Session needs attention")}</strong><p>{session.error || error}</p></div>}
     {session.status === 'exited' && <div className="exit-note">{t("Process exited")}{session.exitCode !== undefined ? ` (code ${session.exitCode})` : ''}</div>}
     <div className="terminal-host" ref={host} />
