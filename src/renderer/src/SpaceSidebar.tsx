@@ -1,4 +1,5 @@
-import { useRef, useState } from 'react'
+import { useId, useRef, useState } from 'react'
+import { ChevronRight, Ellipsis, Plus } from 'lucide-react'
 import { Button, Dialog, Menu, Portal } from '@chakra-ui/react'
 import type { Session } from '../../shared/types'
 import type { TerminalSpace } from './terminal-spaces'
@@ -17,10 +18,12 @@ export function SpaceSidebar({ spaces, active, sessions, collapsed, onCreate, on
   const [closing, setClosing] = useState(false)
   const [folded, setFolded] = useState<string[]>([])
   const input = useRef<HTMLInputElement>(null)
+  const dockId = useId()
   return <section className="sidebar-spaces" aria-label={t('Spaces')}>
     <div className="sidebar-spaces-heading"><span className="sidebar-label" aria-hidden="true">{t('Spaces')}</span>
+    {!collapsed && <span is="separator" className="mx-1 min-w-0 flex-1" aria-hidden="true" />}
     <Dialog.Root open={open} onOpenChange={({ open }) => { if (open) { setEditing(null); setName('') }; setOpen(open) }} initialFocusEl={() => input.current} placement="center" size="sm">
-      <Dialog.Trigger asChild><Button className="space-add" size="xs" variant="ghost" aria-label={t('New Space')} title={t('New Space')}><span aria-hidden="true">+</span></Button></Dialog.Trigger>
+      <Dialog.Trigger asChild><Button className="space-add" size="xs" variant="ghost" aria-label={t('New Space')} title={t('New Space')}><Plus size={15} aria-hidden="true" /></Button></Dialog.Trigger>
       <Portal><Dialog.Backdrop /><Dialog.Positioner><Dialog.Content>
         <Dialog.Header><Dialog.Title>{t(editing ? 'Rename Space' : 'New Space')}</Dialog.Title></Dialog.Header>
         <form onSubmit={event => { event.preventDefault(); if (name.trim()) { if (editing) onRename(editing.id, name.trim()); else onCreate(name.trim()); setOpen(false) } }}>
@@ -32,29 +35,41 @@ export function SpaceSidebar({ spaces, active, sessions, collapsed, onCreate, on
     {!spaces.length && !collapsed && <p className="sidebar-spaces-empty">{t('No spaces yet')}</p>}
     {spaces.map(space => {
       const expanded = !folded.includes(space.id)
-      return <div key={space.id} className="sidebar-space">
+      const selected = active === space.id
+      const sessionsId = `${dockId}-${space.id}`
+      return <div key={space.id} className="sidebar-space" role="group" aria-label={space.name} data-active={selected}>
         <div className="sidebar-space-row">
-          <Button className="space-select" variant="ghost" aria-label={space.name} title={space.name} aria-pressed={active === space.id} onClick={() => onSpace(space.id)}>
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true"><path d="M3 7h6l2 2h10v10H3z" /></svg><span className="sidebar-label">{space.name}</span>
+          <Button className="space-select" variant="ghost" aria-label={space.name} title={space.name} aria-pressed={selected} onClick={() => onSpace(space.id)}>
+            {collapsed && <span className="nerd-symbol" aria-hidden="true">{'\uf07b'}</span>}
+            <span className="sidebar-label">{space.name}</span>
           </Button>
           {!collapsed && <>
-            <Button className="space-row-action" variant="ghost" aria-label={t('Toggle {name}', { name: space.name })} aria-expanded={expanded} onClick={() => setFolded(list => list.includes(space.id) ? list.filter(id => id !== space.id) : [...list, space.id])}>
-              <svg className="space-chevron" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m6 4 4 4-4 4" /></svg>
+            <Button className="space-row-action" variant="ghost" aria-label={t('Toggle {name}', { name: space.name })} aria-expanded={expanded} aria-controls={sessionsId} onClick={() => setFolded(list => list.includes(space.id) ? list.filter(id => id !== space.id) : [...list, space.id])}>
+              <ChevronRight className="space-chevron" size={12} aria-hidden="true" />
             </Button>
             <Menu.Root onSelect={({ value }) => {
               if (value === 'rename') { setEditing(space); setName(space.name); setOpen(true) }
               else setConfirmClose(space)
             }}>
-              <Menu.Trigger asChild><Button className="space-row-action" variant="ghost" aria-label={t('Actions for {name}', { name: space.name })}>⋯</Button></Menu.Trigger>
+              <Menu.Trigger asChild><Button className="space-row-action ml-auto" variant="ghost" aria-label={t('Actions for {name}', { name: space.name })}><Ellipsis size={14} aria-hidden="true" /></Button></Menu.Trigger>
               <Portal><Menu.Positioner><Menu.Content><Menu.Item value="rename">{t('Rename Space')}</Menu.Item><Menu.Item value="close">{t('Close Space')}</Menu.Item></Menu.Content></Menu.Positioner></Portal>
             </Menu.Root>
           </>}
         </div>
-        {expanded && !collapsed && space.layout.groups.some(group => group.ids.length) && <div className="sidebar-space-sessions">{space.layout.groups.flatMap(group => group.ids).map(id => {
-        const session = sessions.find(item => item.id === id)
-        if (!session) return null
-        return <Button variant="ghost" key={id} title={session.name} aria-current={active === space.id && space.layout.groups[space.layout.focused].active === id ? 'true' : undefined} onClick={() => onTerminal(id)}><HarnessIcon agent={session.agent} /><span className="sidebar-label">{session.name}</span></Button>
-      })}</div>}
+        <div id={sessionsId} hidden={!expanded || collapsed}>
+          {expanded && !collapsed && space.layout.groups.map((group, index) => group.ids.length > 0 &&
+            <div className="sidebar-space-sessions grid gap-0.5" key={index} role="group" aria-label={t('Session group {number}', { number: index + 1 })}>
+              {group.ids.map(id => {
+                const session = sessions.find(item => item.id === id)
+                if (!session) return null
+                const focused = selected && space.layout.focused === index && group.active === id
+                return <Button variant="ghost" key={id} title={session.name} aria-current={focused ? 'true' : undefined} onClick={() => onTerminal(id)}>
+                  <HarnessIcon agent={session.agent} /><span className="sidebar-label">{session.name}</span>
+                </Button>
+              })}
+            </div>
+          )}
+        </div>
       </div>
     })}
     <Dialog.Root role="alertdialog" open={!!confirmClose} onOpenChange={({ open }) => { if (!open && !closing) setConfirmClose(null) }} placement="center" size="sm">

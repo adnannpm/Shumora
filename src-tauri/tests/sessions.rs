@@ -116,6 +116,7 @@ fn decodes_split_utf8_and_snapshots_ordered_output_before_exit() {
     );
     let snapshot = sessions.snapshot(&session.id).unwrap();
     assert_eq!(snapshot.output, "édone");
+    assert!(!snapshot.truncated);
     assert_eq!(snapshot.seq, chunks.len() as u64);
     assert_eq!(snapshot.session.exit_code, Some(0));
 }
@@ -126,7 +127,9 @@ fn preserves_character_boundaries_when_history_is_trimmed() {
     let events = sessions.subscribe();
     let session = sessions.create(Path::new("/tmp"), Agent::OpenCode).unwrap();
     finished(&events);
-    assert_eq!(sessions.snapshot(&session.id).unwrap().output, "🦀345");
+    let snapshot = sessions.snapshot(&session.id).unwrap();
+    assert_eq!(snapshot.output, "🦀345");
+    assert!(snapshot.truncated);
 }
 
 #[cfg(target_os = "linux")]
@@ -197,4 +200,38 @@ fn supports_live_input_resize_rename_stop_and_restart() {
     );
     assert!(sessions.close(&session.id).unwrap());
     assert!(sessions.snapshot(&session.id).is_err());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn creation_folder_follows_each_shell_and_falls_back_for_a_deleted_directory() {
+    let root = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+    let sessions = Sessions::new(command("cd 'live folder' && echo ready; read unused"), 512);
+    let events = sessions.subscribe();
+    let mut panes = Vec::new();
+    for name in ["left", "right"] {
+        let saved = root.join(name);
+        let live = saved.join("live folder");
+        std::fs::create_dir_all(&live).unwrap();
+        let session = sessions.create(&saved, Agent::Shell).unwrap();
+        let mut output = String::new();
+        while !output.contains("ready") {
+            if let Event::Data { id, data, .. } = events.recv_timeout(Duration::from_secs(5)).unwrap()
+                && id == session.id
+            {
+                output.push_str(&data);
+            }
+        }
+        panes.push((session.id, saved, live));
+    }
+    for (id, saved, live) in &panes {
+        assert_eq!(sessions.creation_folder(id).unwrap(), *live);
+        assert_eq!(sessions.cwd(id).unwrap(), *saved);
+    }
+    let (id, saved, live) = &panes[0];
+    std::fs::remove_dir(live).unwrap();
+    assert_eq!(sessions.creation_folder(id).unwrap(), *saved);
+    assert_eq!(sessions.creation_folder(&panes[1].0).unwrap(), panes[1].2);
+    drop(sessions);
+    std::fs::remove_dir_all(root).unwrap();
 }

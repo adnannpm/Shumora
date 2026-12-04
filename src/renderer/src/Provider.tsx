@@ -9,13 +9,10 @@ const system = createSystem(defaultConfig, defineConfig({
   globalCss: {},
   theme: {
     tokens: {
-      fonts: { body: { value: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif' } },
-      colors: {
-        brand: {
-          50: { value: '#edf2fd' }, 100: { value: '#dce7fc' }, 200: { value: '#b8cdf6' },
-          300: { value: '#8aaaf0' }, 400: { value: '#5c86e0' }, 500: { value: '#3868d4' },
-          600: { value: '#2456c4' }, 700: { value: '#1c46a1' }, 800: { value: '#193b80' }, 900: { value: '#193366' }, 950: { value: '#102044' }
-        }
+      fonts: {
+        body: { value: 'var(--font-ui)' },
+        heading: { value: 'var(--font-ui)' },
+        mono: { value: 'var(--font-terminal)' }
       }
     },
     // Portalled components must use the same palette as the application shell.
@@ -39,7 +36,7 @@ const system = createSystem(defaultConfig, defineConfig({
         subtle: { value: { base: 'var(--line)', _dark: 'var(--line)' } }
       },
       brand: {
-        solid: { value: '{colors.brand.600}' }, contrast: { value: '#ffffff' },
+        solid: { value: 'var(--accent)' }, contrast: { value: 'var(--accent-contrast)' },
         fg: { value: { base: 'var(--accent)', _dark: 'var(--accent)' } },
         subtle: { value: { base: 'var(--selected)', _dark: 'var(--selected)' } },
         muted: { value: { base: 'var(--selected)', _dark: 'var(--selected)' } },
