@@ -59,6 +59,7 @@ fn decodes_split_utf8_and_snapshots_ordered_output_before_exit() {
     );
     let snapshot = sessions.snapshot(&session.id).unwrap();
     assert_eq!(snapshot.output, "édone");
+    assert!(!snapshot.truncated);
     assert_eq!(snapshot.seq, chunks.len() as u64);
     assert_eq!(snapshot.session.exit_code, Some(0));
 }
@@ -69,7 +70,9 @@ fn preserves_character_boundaries_when_history_is_trimmed() {
     let events = sessions.subscribe();
     let session = sessions.create(Path::new("/tmp"), Agent::OpenCode).unwrap();
     finished(&events);
-    assert_eq!(sessions.snapshot(&session.id).unwrap().output, "🦀345");
+    let snapshot = sessions.snapshot(&session.id).unwrap();
+    assert_eq!(snapshot.output, "🦀345");
+    assert!(snapshot.truncated);
 }
 
 #[cfg(target_os = "linux")]

@@ -94,6 +94,7 @@ pub struct Snapshot {
     pub session: Session,
     pub output: String,
     pub seq: u64,
+    pub truncated: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -242,6 +243,7 @@ impl Sessions {
             session: entry.session.clone(),
             output: entry.output.text(),
             seq: entry.seq,
+            truncated: entry.output.is_truncated(),
         })
     }
     pub fn create(&self, cwd: &Path, agent: Agent) -> Result<Session, String> {

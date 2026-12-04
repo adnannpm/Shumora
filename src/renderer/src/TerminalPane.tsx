@@ -1,26 +1,31 @@
+import { Button, Dialog, Portal } from '@chakra-ui/react'
 import { getTerminalAppearance, subscribeTerminalAppearance } from './theme'
 import { useLanguage } from './Language'
 import { useEffect, useRef, useState } from 'react'
-import { createTerminalEngine, type PaneTerminal } from './terminal-engine'
+import { createTerminalEngine, type ScrollbackSnapshot } from './terminal-engine'
 import { terminalClipboardHandler } from './terminal-clipboard'
 import type { Session, SessionEvent } from '../../shared/types'
 
 export function TerminalPane({ session, visible, focused, zoomed = false, autoFocusBlocked = false, onFocus }: { session: Session; visible: boolean; focused: boolean; zoomed?: boolean; autoFocusBlocked?: boolean; onFocus: () => void }) {
   const { t } = useLanguage()
+  const [replay, setReplay] = useState<{ id: string; generation: number; truncated: boolean }>()
+  const [scrollback, setScrollback] = useState<ScrollbackSnapshot>()
+  const snapshotField = useRef<HTMLTextAreaElement>(null)
   const shouldFocus = useRef(false)
-  shouldFocus.current = visible && focused && !autoFocusBlocked
+  shouldFocus.current = visible && focused && !autoFocusBlocked && !scrollback
   const host = useRef<HTMLDivElement>(null)
-  const terminal = useRef<PaneTerminal | null>(null)
+  const engineRef = useRef<Awaited<ReturnType<typeof createTerminalEngine>>>(undefined)
   const fit = useRef<(() => void) | null>(null)
   const [error, setError] = useState('')
   const [waitingForOutput, setWaitingForOutput] = useState(true)
   const running = useRef(session.status === 'running')
   useEffect(() => {
     running.current = session.status === 'running'
-    if (terminal.current) terminal.current.options.disableStdin = !running.current
+    if (engineRef.current) engineRef.current.terminal.options.disableStdin = !running.current
   }, [session.status])
   useEffect(() => {
     setWaitingForOutput(true); setError('')
+    setReplay(undefined); setScrollback(undefined)
     const element = host.current!
     let disposed = false, ready = false, seq = 0
     let write: ((data: string) => void) | undefined
@@ -44,7 +49,7 @@ export function TerminalPane({ session, visible, focused, zoomed = false, autoFo
       if (disposed) { engine.dispose(); return }
       const term = engine.terminal
       write = engine.write
-      terminal.current = term
+      engineRef.current = engine
       term.options.disableStdin = !running.current
       engine.handleKey(terminalClipboardHandler(term, {
         copy: text => window.appClipboard ? window.appClipboard.writeText(text) : navigator.clipboard.writeText(text),
@@ -68,9 +73,16 @@ export function TerminalPane({ session, visible, focused, zoomed = false, autoFo
       }
       fit.current = resize
       const applyAppearance = () => {
-        const { fontSize, fontFamily, filter } = getTerminalAppearance()
-        element.style.filter = filter
-        if (term.options.fontFamily !== fontFamily) term.options.fontFamily = fontFamily
+        const { fontSize, fontFamily } = getTerminalAppearance()
+        if (term.options.fontFamily !== fontFamily) {
+          const applyFont = () => {
+            if (disposed || getTerminalAppearance().fontFamily !== fontFamily) return
+            term.options.fontFamily = fontFamily
+            resize()
+          }
+          if (document.fonts) void document.fonts.load(`${fontSize}px ${fontFamily}`).then(applyFont, applyFont)
+          else applyFont()
+        }
         if (term.options.fontSize !== fontSize) term.options.fontSize = fontSize
         resize()
       }
@@ -82,34 +94,62 @@ export function TerminalPane({ session, visible, focused, zoomed = false, autoFo
       if (shouldFocus.current) term.focus()
       const initial = await snapshot
       if (disposed) return
-      if (initial?.session.generation === session.generation) {
-        if (initial.output.length) { write(initial.output); setWaitingForOutput(false) }
-        seq = initial.seq
+      const currentSnapshot = initial?.session.id === session.id && initial.session.generation === session.generation ? initial : undefined
+      if (currentSnapshot) {
+        if (currentSnapshot.output.length) { write(currentSnapshot.output); setWaitingForOutput(false) }
+        seq = currentSnapshot.seq
       }
       ready = true
       pending.forEach(apply); pending.length = 0
       resize()
+      setReplay({ id: session.id, generation: session.generation, truncated: currentSnapshot?.truncated === true })
     }).catch(error => {
       unsubscribe?.(); unsubscribe = undefined; pending.length = 0
       report(error)
     })
     return () => {
       disposed = true; unsubscribe?.(); pending.length = 0
-      fit.current = null; terminal.current = null; teardown?.()
+      fit.current = null; engineRef.current = undefined; teardown?.()
     }
   }, [session.id, session.generation])
   useEffect(() => {
     if (!visible) return
-    const frame = requestAnimationFrame(() => { fit.current?.(); if (shouldFocus.current) terminal.current?.focus() })
+    const frame = requestAnimationFrame(() => { fit.current?.(); if (shouldFocus.current) engineRef.current?.terminal.focus() })
     return () => cancelAnimationFrame(frame)
   }, [visible, focused, zoomed])
-  return <section className={`terminal-pane dark ${focused ? 'focused' : ''}`} style={{ display: visible ? 'flex' : 'none' }} onPointerDown={onFocus} aria-label={`${session.name} terminal`}>
+  useEffect(() => { if (!visible) setScrollback(undefined) }, [visible])
+  const canOpenScrollback = replay?.id === session.id && replay.generation === session.generation
+  const snapshotOpen = !!scrollback && visible && canOpenScrollback
+  return <><section className={`terminal-pane dark ${focused ? 'focused' : ''}`} style={{ display: visible ? 'flex' : 'none' }} onPointerDown={onFocus} aria-label={`${session.name} terminal`}>
     <div className="pane-header">
       <div><span className={`status-dot ${session.status}`} /><strong>{session.name}</strong><span className="pane-state">{session.status === 'running' ? t("Running") : session.status === 'error' ? t("Failed") : t("Exited")}</span><span className="pane-cwd" title={session.cwd}>{session.cwd}</span></div>
+      <button type="button" className="pane-scrollback-button" title={t('Open scrollback as text')} aria-haspopup="dialog" disabled={!canOpenScrollback} onClick={() => {
+        if (!engineRef.current || !canOpenScrollback) return
+        if (!focused) onFocus()
+        setScrollback(engineRef.current.captureScrollback(replay.truncated))
+      }}>{t('Open scrollback as text')}</button>
     </div>
     {(session.error || error) && <div className="terminal-error" role="alert"><strong>{t("Session needs attention")}</strong><p>{session.error || error}</p></div>}
     {session.status === 'exited' && <div className="exit-note">{t("Process exited")}{session.exitCode !== undefined ? ` (code ${session.exitCode})` : ''}</div>}
     <div className="terminal-host" ref={host} />
     {waitingForOutput && session.status === 'running' && !session.error && !error && <div className="terminal-startup-loading"><span className="terminal-loading-spinner" role="progressbar" aria-label={t('Loading terminal')} /></div>}
   </section>
+  <Dialog.Root open={snapshotOpen} onOpenChange={({ open }) => { if (!open) setScrollback(undefined) }}
+    onExitComplete={() => { if (shouldFocus.current) engineRef.current?.terminal.focus() }}
+    initialFocusEl={() => snapshotField.current} restoreFocus={false} lazyMount unmountOnExit placement="center" size="xl">
+    <Portal><Dialog.Backdrop /><Dialog.Positioner><Dialog.Content>
+      <Dialog.Header>
+        <Dialog.Title>{t('Scrollback for {name}', { name: session.name })}</Dialog.Title>
+      </Dialog.Header>
+      <Dialog.Body>
+        <Dialog.Description className="pane-scrollback-description">
+          {t('Read-only snapshot')}{scrollback?.alternate && ' · ' + t('Alternate screen only')}
+          {scrollback?.truncated && <span>{t('Some older output may be missing.')}</span>}
+        </Dialog.Description>
+        <textarea ref={snapshotField} className="pane-scrollback-text" aria-label={t('Scrollback text')} readOnly wrap="off"
+          value={scrollback?.text ?? ''} placeholder={t('No terminal text available.')} />
+      </Dialog.Body>
+      <Dialog.Footer><Dialog.CloseTrigger asChild><Button variant="outline">{t('Close')}</Button></Dialog.CloseTrigger></Dialog.Footer>
+    </Dialog.Content></Dialog.Positioner></Portal>
+  </Dialog.Root></>
 }

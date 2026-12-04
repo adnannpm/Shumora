@@ -4,17 +4,17 @@ import { AppCheckbox } from './AppCheckbox'
 import { isLanguage, useLanguage } from './Language'
 import { useEffect, useState } from 'react'
 import { Button } from '@chakra-ui/react'
+import { Check, Circle } from 'lucide-react'
 import { useReleaseNotes } from './ReleaseNotes'
 import { useAppearance } from './Appearance'
 import { Updates } from './Updates'
 import { Diagnostics } from './Diagnostics'
-import { CouncilRolesSettings } from './CouncilRoles'
 
 const themes = ['light', 'dark', 'auto'] as const
-const themeLabels = { light: 'Light', dark: 'Dark', auto: 'Auto' }
+const themeLabels = { light: 'Catppuccin', dark: 'Tokyo Night', auto: 'Auto' }
 type Section = 'general' | 'workspace' | 'storage' | 'about'
 const sections = { general: 'General', workspace: 'Workspace', storage: 'Storage', about: 'About & Updates' } as const
-export function Settings({ updatesRequest = 0, tauriPreview = false }: { updatesRequest?: number; tauriPreview?: boolean }) {
+export function Settings({ updatesRequest = 0, tauriPreview = false, embedded = false }: { updatesRequest?: number; tauriPreview?: boolean; embedded?: boolean }) {
   const { t, language, setLanguage } = useLanguage()
   const [section, setSection] = useState<Section>(updatesRequest ? 'about' : 'general')
   useEffect(() => { if (updatesRequest) setSection('about') }, [updatesRequest])
@@ -43,8 +43,8 @@ export function Settings({ updatesRequest = 0, tauriPreview = false }: { updates
   }
   const { show } = useReleaseNotes()
   const { theme, setTheme } = useAppearance()
-  return <main className="settings-page flex min-w-0 flex-1 flex-col">
-    <header className="toolbar"><h1>{t("Settings")}</h1></header>
+  return <div className="settings-page flex min-w-0 flex-1 flex-col">
+    {!embedded && <header className="toolbar"><h1>{t("Settings")}</h1></header>}
     <div className="settings-layout">
       <nav className="settings-nav" aria-label={t("Settings sections")}>
         {(Object.keys(sections) as Section[]).map(id => <button key={id} aria-current={section === id ? "page" : undefined} onClick={() => setSection(id)}>{t(sections[id])}</button>)}
@@ -62,11 +62,15 @@ export function Settings({ updatesRequest = 0, tauriPreview = false }: { updates
               const next = event.key === 'Home' ? themes[0] : event.key === 'End' ? themes[themes.length - 1] : themes[(themes.indexOf(value) + direction + themes.length) % themes.length]
               setTheme(next); (event.currentTarget.parentElement?.querySelector(`[aria-label="${t(themeLabels[next])}"]`) as HTMLButtonElement)?.focus()
             }} className="theme-choice">
-              <span className={`theme-preview preview-${value}`} aria-hidden="true"><span /><span><i /><i /><i /></span></span>
-              <span className="theme-choice-label">{t(themeLabels[value])}<span aria-hidden="true">{theme === value ? '●' : '○'}</span></span>
+              <span className="theme-preview" aria-hidden="true">
+                {(value === 'auto' ? ['light', 'dark'] : [value]).map(mode =>
+                  <span key={mode} className="theme-swatch" data-webtui-theme={mode === 'dark' ? 'tokyo-night' : 'catppuccin-latte'}><span /><span><i /><i /><i /></span></span>
+                )}
+              </span>
+              <span className="theme-choice-label">{t(themeLabels[value])}{theme === value ? <Check size={15} aria-hidden="true" /> : <Circle size={12} aria-hidden="true" />}</span>
             </button>)}
           </div>
-          <p className="settings-note">{t("Auto follows your operating system’s theme.")}</p></section>
+          <p className="settings-note">{t("Auto uses Catppuccin in light mode and Tokyo Night in dark mode.")}</p></section>
         </>}
         {section === 'workspace' && <>
           <h2>{t('Workspace')}</h2><p>{t('Terminal behavior and tools for troubleshooting Pi.')}</p>
@@ -78,7 +82,6 @@ export function Settings({ updatesRequest = 0, tauriPreview = false }: { updates
             <Button variant="outline" loading={importStatus.busy} onClick={() => void importTabs()}>Choose tab backup</Button>
             {importStatus.message && <p role={importStatus.error ? 'alert' : 'status'}>{importStatus.message}</p>}
           </section>}
-          {!tauriPreview && <CouncilRolesSettings />}
           <section className="settings-section"><Diagnostics embedded /></section>
         </>}
         {section === 'storage' && <ToolCacheSettings />}
@@ -89,5 +92,5 @@ export function Settings({ updatesRequest = 0, tauriPreview = false }: { updates
         </>}
       </section>
     </div>
-  </main>
+  </div>
 }
