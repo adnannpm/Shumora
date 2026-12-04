@@ -13,11 +13,10 @@ export type LayoutAction =
   | { type: 'move'; group: number }
   | { type: 'drop'; id: string; group: number; before?: string }
   | { type: 'merge' }
-export function restoreLayout(saved: unknown, ids: string[]): Layout {
-  const fallback = { ...initialLayout, groups: [{ ids, active: ids[0] || '' }] }
-  if (!ids.length || !saved || typeof saved !== 'object') return fallback
+function hasLayoutShape(saved: unknown): saved is Layout {
+  if (!saved || typeof saved !== 'object') return false
   const value = saved as Layout
-  if (!Array.isArray(value.groups) || !value.groups.length || value.groups.length > 4 || !Number.isInteger(value.focused) || value.focused < 0 || value.focused >= value.groups.length || !['right', 'down'].includes(value.orientation)) return fallback
+  if (!Array.isArray(value.groups) || !value.groups.length || value.groups.length > 4 || !Number.isInteger(value.focused) || value.focused < 0 || value.focused >= value.groups.length || !['right', 'down'].includes(value.orientation)) return false
   const leaves = new Set<number>()
   function validTree(tree: SplitTree, depth = 0): boolean {
     if (typeof tree === 'number') {
@@ -26,11 +25,30 @@ export function restoreLayout(saved: unknown, ids: string[]): Layout {
     }
     return !!tree && depth < 3 && ['right', 'down'].includes(tree.orientation) && Number.isFinite(tree.ratio) && tree.ratio >= 25 && tree.ratio <= 75 && validTree(tree.first, depth + 1) && validTree(tree.second, depth + 1)
   }
-  if (!validTree(value.tree) || leaves.size !== value.groups.length) return fallback
+  return validTree(value.tree) && leaves.size === value.groups.length &&
+    value.groups.every(group => group && Array.isArray(group.ids) && group.ids.every(id => typeof id === 'string'))
+}
+
+export function isSavedLayout(saved: unknown, ids = new Set<string>()): saved is Layout {
+  if (!hasLayoutShape(saved)) return false
+  return saved.groups.every(({ ids: groupIds, active }) => {
+    if (!groupIds.length) return saved.groups.length === 1 && active === ''
+    if (!groupIds.includes(active)) return false
+    for (const id of groupIds) {
+      if (!id || ids.has(id)) return false
+      ids.add(id)
+    }
+    return true
+  })
+}
+
+export function restoreLayout(saved: unknown, ids: string[]): Layout {
+  const fallback = { ...initialLayout, groups: [{ ids, active: ids[0] || '' }] }
+  if (!ids.length || !hasLayoutShape(saved)) return fallback
+  const value = saved
   const seen = new Set<string>()
   const groups: TabGroup[] = []
   for (const group of value.groups) {
-    if (!group || !Array.isArray(group.ids) || group.ids.some(id => typeof id !== 'string')) return fallback
     const kept = group.ids.filter(id => { if (!ids.includes(id) || seen.has(id)) return false; seen.add(id); return true })
     groups.push({ ids: kept, active: kept.includes(group.active) ? group.active : kept[0] || '' })
   }

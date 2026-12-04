@@ -72,7 +72,14 @@ export interface RouterAuthAPI {
   routerLogout(): Promise<void>
 }
 
+export type WorkspaceRecoveryChoice = 'restore' | 'reset'
+export type WorkspaceOpen =
+  | { status: 'ready'; sessions: Session[]; layout: unknown; useLegacy: boolean }
+  | { status: 'recovery'; savedAt: number | null }
+
 export interface WorkspaceAPI {
+  openWorkspace?(legacyInvalid: boolean, choice?: WorkspaceRecoveryChoice): Promise<WorkspaceOpen>
+  saveWorkspaceLayout?(layout: unknown): Promise<void>
   routerAuth?: RouterAuthAPI
   importElectronTabs?(): Promise<number | null>
   skillStatus?(): Promise<Record<string, number>>

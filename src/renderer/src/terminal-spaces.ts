@@ -1,9 +1,41 @@
-import { initialLayout, layoutReducer, restoreLayout, type Layout, type LayoutAction } from './layout'
+import { initialLayout, isSavedLayout, layoutReducer, restoreLayout, type Layout, type LayoutAction } from './layout'
 
 export const spacesKey = 'shumora.terminal-spaces'
 export interface TerminalSpace { id: string; name: string; layout: Layout }
 export interface SpacesState { active: string | null; spaces: TerminalSpace[] }
 export const initialSpaces: SpacesState = { active: null, spaces: [] }
+
+export function readLegacyWorkspace(storage: Storage) {
+  function read(key: string): unknown {
+    const value = storage.getItem(key)
+    return value === null ? undefined : JSON.parse(value)
+  }
+  try {
+    const saved = read(spacesKey)
+    if (saved !== undefined) {
+      return { saved, legacy: undefined, invalid: !isSavedSpaces(saved) }
+    }
+    const legacy = read('shumora.terminal-layout')
+    return { saved: undefined, legacy, invalid: legacy !== undefined && !isSavedLayout(legacy) }
+  } catch (error) {
+    if (error instanceof SyntaxError) return { invalid: true }
+    throw error
+  }
+}
+
+function isSavedSpaces(value: unknown): value is SpacesState {
+  if (!value || typeof value !== 'object') return false
+  const { active, spaces } = value as SpacesState
+  if (!Array.isArray(spaces)) return false
+  const spaceIds = new Set<string>()
+  const tabIds = new Set<string>()
+  for (const space of spaces) {
+    if (!space || typeof space.id !== 'string' || !space.id || spaceIds.has(space.id) ||
+      typeof space.name !== 'string' || !space.name.trim() || !isSavedLayout(space.layout, tabIds)) return false
+    spaceIds.add(space.id)
+  }
+  return spaces.length ? typeof active === 'string' && spaceIds.has(active) : active === null
+}
 
 type SpacesAction =
   | { type: 'restore'; ids: string[]; legacy?: unknown; saved?: unknown }

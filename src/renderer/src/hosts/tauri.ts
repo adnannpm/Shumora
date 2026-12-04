@@ -7,6 +7,8 @@ export function createTauriWorkspace(call: typeof invoke) {
   const listeners = new Set<(event: SessionEvent) => void>()
   const workspace: WorkspaceAPI = {
     list: () => call('session_list'),
+    openWorkspace: (legacyInvalid, choice) => call('workspace_open', { legacyInvalid, choice }),
+    saveWorkspaceLayout: layout => call('workspace_save_layout', { layout }),
     importElectronTabs: () => call('import_electron_tabs'),
     creationFolder: id => call('session_creation_folder', { id }),
     create: (cwd, agent) => call('session_create', { cwd, agent }),
