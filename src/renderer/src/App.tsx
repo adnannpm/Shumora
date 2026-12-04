@@ -59,11 +59,17 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
     if (!workspaceLoaded) return
     try { window.localStorage.setItem(spacesKey, JSON.stringify(spaceState)) } catch { /* Storage may be unavailable. */ }
   }, [spaceState, workspaceLoaded])
-  const visibleState = useRef({ page, layout })
-  visibleState.current = { page, layout }
+  const [zoomAnchor, setZoomAnchor] = useState<string | null>(null)
+  const zoomed = page === 'workspace' && layout.groups.length > 1 && zoomAnchor !== null
+    && layout.groups[layout.focused].ids.includes(zoomAnchor)
   useEffect(() => {
-    if (page === 'workspace') setUnread(ids => ids.filter(id => !layout.groups.some(group => group.active === id)))
-  }, [page, layout])
+    if (!zoomed) setZoomAnchor(null)
+  }, [zoomed])
+  const visibleState = useRef({ page, layout, zoomed })
+  visibleState.current = { page, layout, zoomed }
+  useEffect(() => {
+    if (page === 'workspace') setUnread(ids => ids.filter(id => !layout.groups.some((group, index) => group.active === id && (!zoomed || index === layout.focused))))
+  }, [page, layout, zoomed])
   const [folder, setFolder] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -188,7 +194,7 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
       if (event.type === 'activity') {
         setSessions(list => list.map(session => session.id === event.id && session.generation === event.generation ? { ...session, activity: event.activity } : session))
         const view = visibleState.current
-        if (['done', 'error'].includes(event.activity) && (view.page !== 'workspace' || !view.layout.groups.some(group => group.active === event.id))) {
+        if (['done', 'error'].includes(event.activity) && (view.page !== 'workspace' || !view.layout.groups.some((group, index) => group.active === event.id && (!view.zoomed || index === view.layout.focused)))) {
           setUnread(ids => ids.includes(event.id) ? ids : [...ids, event.id])
         }
         return
@@ -291,9 +297,9 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
     if (layout.groups[layout.focused].ids.length === 1) { requestSession(layout.focused, orientation); return }
     dispatch({ type: 'split', orientation })
   }
-  const { panes, separators } = layoutRects(layout.tree)
+  const { panes, separators } = layoutRects(zoomed ? layout.focused : layout.tree)
   function position(index: number, row: number): CSSProperties {
-    const rect = panes[index] || panes[0]
+    const rect = panes[index] || panes[layout.focused]
     const leftGap = rect.left > 0 ? 3 : 0, topGap = rect.top > 0 ? 3 : 0
     const horizontalGap = leftGap + (rect.left + rect.width < 99.99 ? 3 : 0)
     const verticalGap = topGap + (rect.top + rect.height < 99.99 ? 3 : 0)
@@ -325,7 +331,7 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
       <div className="tab-workspace" ref={area}>
         <div className="terminal-titlebar-background" onMouseDown={event => { if (event.button === 0) void windowControls?.startDragging?.().catch(error => setError(String(error))) }} />
         {creatingGroup !== null && <div className="terminal-create-loading" style={position(creatingGroup, 1)}><span className="terminal-loading-spinner" role="progressbar" aria-label={t('Loading terminal')} /></div>}
-        {activeSpace && layout.groups.map((group, index) => <div key={`group-${index}`} className={`tab-group-bar ${layout.focused === index ? 'active-group' : ''}`} style={position(index, 1)} onMouseDown={event => { if (panes[index]?.top === 0 && event.button === 0 && !(event.target as HTMLElement).closest('button, input')) void windowControls?.startDragging?.().catch(error => setError(String(error))) }} onPointerDown={() => dispatch({ type: 'focus', group: index })}>
+        {activeSpace && layout.groups.map((group, index) => panes[index] && <div key={`group-${index}`} className={`tab-group-bar ${layout.focused === index ? 'active-group' : ''}`} style={position(index, 1)} onMouseDown={event => { if (panes[index]?.top === 0 && event.button === 0 && !(event.target as HTMLElement).closest('button, input')) void windowControls?.startDragging?.().catch(error => setError(String(error))) }} onPointerDown={() => dispatch({ type: 'focus', group: index })}>
           <div className="session-tablist" role="tablist" aria-label={t("Session group {number}", { number: index + 1 })} onKeyDown={event => {
             if ((event.target as HTMLElement).tagName === 'INPUT') return
             const current = group.ids.indexOf(group.active)
@@ -400,9 +406,9 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
         </div>)}
         {sessions.map(session => {
           const index = layout.groups.findIndex(g => g.ids.includes(session.id))
-          const visible = index >= 0 && layout.groups[index].active === session.id
+          const visible = !!panes[index] && layout.groups[index].active === session.id
           return <div key={session.id} id={`panel-${session.id}`} role="tabpanel" aria-labelledby={`tab-${session.id}`} className="session-panel" style={{ ...position(Math.max(0, index), 2), display: visible ? 'flex' : 'none' }}>
-            <TerminalPane session={session} visible={visible && page === 'workspace'} focused={visible && page === 'workspace' && layout.focused === index} autoFocusBlocked={tabMenu !== null || launcherGroup !== null || renaming !== null} onFocus={() => dispatch({ type: 'focus', group: index })} />
+            <TerminalPane zoomed={visible && zoomed} session={session} visible={visible && page === 'workspace'} focused={visible && page === 'workspace' && layout.focused === index} autoFocusBlocked={tabMenu !== null || launcherGroup !== null || renaming !== null} onFocus={() => dispatch({ type: 'focus', group: index })} />
           </div>
         })}
         {separators.map(separator => <div key={separator.path} className={`group-separator separator-${separator.orientation}`} role="separator" tabIndex={0} aria-label={t("Resize terminal groups")} aria-orientation={separator.orientation === 'right' ? "vertical" : "horizontal"} aria-valuemin={25} aria-valuemax={75} aria-valuenow={separator.ratio} style={{ position: 'absolute', left: separator.orientation === 'right' ? `calc(${separator.left}% - 3px)` : `${separator.left}%`, top: separator.orientation === 'down' ? `calc(${separator.top}% - 3px)` : `${separator.top}%`, width: separator.orientation === 'right' ? 6 : `${separator.width}%`, height: separator.orientation === 'down' ? 6 : `${separator.height}%` }}
@@ -425,6 +431,9 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
           <button type="button" className="layout-icon-button" title={activeSession?.cwd || folder} aria-label={t("New terminal in folder…")} disabled={busy} onClick={() => requestSession(layout.focused, undefined, true)}>▱</button>
           {focusedSession && <GitReviewButton key={focusedSession.id} sessionId={focusedSession.id} sessionName={focusedSession.name} sessions={sessions} visible={page === 'workspace'} />}
           <div className="layout-switch" role="group" aria-label={t("Terminal layout")}>
+          {split && <button type="button" className="layout-icon-button" title={t(zoomed ? 'Restore panes' : 'Zoom active pane')} aria-label={t(zoomed ? 'Restore panes' : 'Zoom active pane')} onClick={() => setZoomAnchor(zoomed ? null : layout.groups[layout.focused].active)}>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={zoomed ? 'M3 9h6V3m12 12h-6v6' : 'M9 3H3v6m12 12h6v-6'} /></svg>
+          </button>}
           <button type="button" className="layout-icon-button" disabled={busy || !spaceSessionCount || layout.groups.length >= 4} aria-label={needsPartner ? t("New session in split right") : t("Split right")} title={needsPartner ? t("New session in split right") : t("Split right")} onClick={() => doSplit('right')}>
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="16" rx="2.5" /><path d="M12 4v16" /></svg>
           </button>
