@@ -105,3 +105,58 @@ fn reflects_index_and_worktree_independently_using_literal_paths() {
     );
     fs::remove_dir_all(repo).unwrap();
 }
+
+#[test]
+fn creates_independent_worktree_and_preserves_conflicts() {
+    use shumora_tauri::git_review::create_worktree;
+    let parent = std::env::temp_dir().join(format!("shumora-worktree-{}", uuid::Uuid::new_v4()));
+    let repo = parent.join("original");
+    fs::create_dir_all(&repo).unwrap();
+    for args in [
+        vec!["init", "--initial-branch=main"],
+        vec![
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=t@example.invalid",
+            "commit",
+            "--allow-empty",
+            "-m",
+            "base",
+        ],
+        vec!["branch", "available"],
+    ] {
+        assert!(
+            Command::new("git")
+                .args(args)
+                .current_dir(&repo)
+                .output()
+                .unwrap()
+                .status
+                .success()
+        );
+    }
+    fs::write(repo.join("dirty"), "keep").unwrap();
+    let root = status(&repo).unwrap()["root"].as_str().unwrap().to_owned();
+    let target = parent.join("task $(literal)");
+    let dest = target.to_str().unwrap();
+    let add = |branch, base, path| create_worktree(&repo, &root, branch, base, path);
+    assert!(add("main", None, dest).is_err());
+    assert!(add("-invalid", Some("HEAD"), dest).is_err());
+    assert!(add("task", Some("HEAD"), "../relative").is_err());
+    assert!(add("task", Some("HEAD"), dest).is_ok());
+    assert_eq!(status(&target).unwrap()["branch"], "task");
+    assert_eq!(status(&repo).unwrap()["branch"], "main");
+    assert_eq!(fs::read(repo.join("dirty")).unwrap(), b"keep");
+    fs::write(target.join("new"), "keep too").unwrap();
+    assert!(
+        add("collision", Some("HEAD"), dest)
+            .unwrap_err()
+            .contains("already exists")
+    );
+    assert_eq!(fs::read(target.join("new")).unwrap(), b"keep too");
+    let other = parent.join("existing branch");
+    assert!(create_worktree(&repo, &root, "available", None, other.to_str().unwrap()).is_ok());
+    assert_eq!(status(&other).unwrap()["branch"], "available");
+    fs::remove_dir_all(parent).unwrap();
+}

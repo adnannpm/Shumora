@@ -70,6 +70,7 @@ pub enum Request {
     Open,
     List,
     Cwd(String),
+    CreationFolder(String),
     Snapshot(String),
     Create(PathBuf, Agent),
     Input(String, String),
@@ -101,6 +102,9 @@ fn dispatch(sessions: &Sessions, profile: &Path, request: Request) -> Result<Val
         }
         Request::List => serde_json::to_value(sessions.list()).map_err(message),
         Request::Cwd(id) => serde_json::to_value(sessions.cwd(&id)?).map_err(message),
+        Request::CreationFolder(id) => {
+            serde_json::to_value(sessions.creation_folder(&id)?).map_err(message)
+        }
         Request::Snapshot(id) => serde_json::to_value(sessions.snapshot(&id)?).map_err(message),
         Request::Create(cwd, agent) => {
             let session = sessions.create(&cwd, agent)?;

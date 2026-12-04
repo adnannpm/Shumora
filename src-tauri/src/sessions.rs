@@ -90,6 +90,7 @@ pub struct Snapshot {
     pub session: Session,
     pub output: String,
     pub seq: u64,
+    pub truncated: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -207,6 +208,28 @@ impl Sessions {
     pub fn cwd(&self, id: &str) -> Result<PathBuf, String> {
         Ok(self.state.lock().unwrap().entry(id)?.session.cwd.clone())
     }
+    pub fn creation_folder(&self, id: &str) -> Result<PathBuf, String> {
+        let mut state = self.state.lock().unwrap();
+        let entry = state.entry(id)?;
+        #[cfg(target_os = "linux")]
+        if let Some(process) = &entry.process {
+            use std::os::unix::fs::MetadataExt;
+
+            let mut child = process.child.lock().unwrap();
+            if let Some(pid) = child.process_id() {
+                let link = PathBuf::from(format!("/proc/{pid}/cwd"));
+                if let Ok(path) = std::fs::read_link(&link)
+                    && let (Ok(live), Ok(named)) = (link.metadata(), path.metadata())
+                    && named.is_dir()
+                    && (live.dev(), live.ino()) == (named.dev(), named.ino())
+                    && matches!(child.try_wait(), Ok(None))
+                {
+                    return Ok(path);
+                }
+            }
+        }
+        Ok(entry.session.cwd.clone())
+    }
     pub fn snapshot(&self, id: &str) -> Result<Snapshot, String> {
         let mut state = self.state.lock().unwrap();
         let entry = state.entry(id)?;
@@ -214,6 +237,7 @@ impl Sessions {
             session: entry.session.clone(),
             output: entry.output.text(),
             seq: entry.seq,
+            truncated: entry.output.is_truncated(),
         })
     }
     pub fn create(&self, cwd: &Path, agent: Agent) -> Result<Session, String> {

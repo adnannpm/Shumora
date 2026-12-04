@@ -328,6 +328,27 @@ async fn git_branches(app: tauri::AppHandle, id: String) -> Result<serde_json::V
         .map_err(|error| error.to_string())?
 }
 #[tauri::command]
+async fn git_create_worktree(
+    app: tauri::AppHandle,
+    id: String,
+    repository: String,
+    branch: String,
+    base: Option<String>,
+    destination: String,
+) -> Result<String, String> {
+    let cwd = app.state::<Desktop>().runtime()?.cwd(&id)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<Desktop>();
+        let _gate = state
+            .git_writes
+            .lock()
+            .map_err(|_| "Could not lock Git operation")?;
+        git_review::create_worktree(&cwd, &repository, &branch, base.as_deref(), &destination)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+#[tauri::command]
 async fn git_switch(
     app: tauri::AppHandle,
     id: String,
@@ -496,6 +517,10 @@ fn session_list(state: State<'_, Desktop>) -> Result<Vec<Session>, String> {
 #[tauri::command]
 fn session_subscribe(state: State<'_, Desktop>, channel: Channel<Event>) {
     *state.subscription.lock().unwrap() = Some(channel);
+}
+#[tauri::command]
+fn session_creation_folder(state: State<'_, Desktop>, id: String) -> Result<PathBuf, String> {
+    state.runtime()?.call(Request::CreationFolder(id))
 }
 #[tauri::command]
 fn session_create(
@@ -740,6 +765,7 @@ fn main() {
             git_generate_message,
             git_branches,
             git_switch,
+            git_create_worktree,
             git_push_info,
             git_push,
             git_askpass_reply,
@@ -750,6 +776,7 @@ fn main() {
             session_list,
             import_electron_tabs,
             session_subscribe,
+            session_creation_folder,
             session_create,
             session_snapshot,
             session_input,

@@ -87,16 +87,25 @@ def test(binary, root):
     (profile / "workspace-terminals.json").write_text(json.dumps([
         {"id": "window-smoke", "name": "Window smoke", "cwd": str(root)}]))
     # The normal saved-tab restore launches this foreground fixture in its PTY.
+    live_folder = root / "live folder"
+    live_folder.mkdir()
+    env["SHUMORA_TEST_ROOT"] = str(root)
     shell = root / "test-shell"
     shell.write_text("""#!/bin/sh
-echo $$ >> shell.pids
+echo $$ >> "$SHUMORA_TEST_ROOT/shell.pids"
+if [ -f "$SHUMORA_TEST_ROOT/create-split" ]; then
+    pwd -P > "$SHUMORA_TEST_ROOT/split.cwd"
+    while read -r answer; do :; done
+    exit 0
+fi
+cd "$SHUMORA_TEST_ROOT/live folder" || exit 1
 sh -c '
-    echo $$ >> job.pids
-    while [ ! -f released ]; do sleep 0.1; done
+    echo $$ >> "$SHUMORA_TEST_ROOT/job.pids"
+    while [ ! -f "$SHUMORA_TEST_ROOT/released" ]; do sleep 0.1; done
     echo "Detached job $$"
-    echo $$ > detached
+    echo $$ > "$SHUMORA_TEST_ROOT/detached"
     read -r answer
-    echo $$ > input-received
+    echo $$ > "$SHUMORA_TEST_ROOT/input-received"
     while read -r answer; do :; done
 '
 exit $?
@@ -144,6 +153,17 @@ exit $?
         assert shell_pids.read_text().splitlines() == [str(shell_pid)]
         assert job_pids.read_text().splitlines() == [str(job_pid)]
         assert int((root / "detached").read_text()) == int((root / "input-received").read_text()) == job_pid
+        assert Path(f"/proc/{shell_pid}/cwd").samefile(live_folder)
+        (root / "create-split").touch()
+        split = until("new split button", lambda: web_button("New session in split right"))
+        assert split.queryAction().doAction(0), "Could not create the split"
+        split_cwd = root / "split.cwd"
+        until("new shell working directory", lambda: split_cwd.exists() and split_cwd.stat().st_size)
+        original, split_pid = map(int, shell_pids.read_text().splitlines())
+        assert original == shell_pid and split_pid != shell_pid
+        assert Path(split_cwd.read_text().rstrip("\n")).samefile(live_folder)
+        assert Path(f"/proc/{split_pid}/cwd").samefile(live_folder)
+        print(f"Reopened shell {shell_pid} and new split {split_pid} share live directory {live_folder}", flush=True)
         close_window(ui, screen, window, "Quit and stop terminals")
 
         def ended(pid):
@@ -151,9 +171,9 @@ exit $?
                 return Path(f"/proc/{pid}/stat").read_text().rsplit(") ", 1)[1].startswith("Z ")
             except FileNotFoundError:
                 return True
-        until("Quit to stop the PTY owner, shell and job",
-              lambda: all(ended(pid) for pid in (owner, shell_pid, job_pid)))
-        print(f"Window exited and reopened with shell {shell_pid} and job {job_pid}; Quit stopped both.")
+        until("Quit to stop the PTY owner, both shells and job",
+              lambda: all(ended(pid) for pid in (owner, shell_pid, job_pid, split_pid)))
+        print(f"Window exited and reopened with shell {shell_pid} and job {job_pid}; Quit stopped the owner, job and both shells.")
     except Exception:
         subprocess.run(["wmctrl", "-lpG"], check=False)
         print("Accessible windows:",
