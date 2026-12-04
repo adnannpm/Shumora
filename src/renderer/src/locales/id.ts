@@ -1,5 +1,14 @@
 // Application-owned copy only. Terminal output, user content and remote metadata stay untouched.
 export const indonesian: Record<string, string> = {
+  'Font family': 'Jenis font',
+  'Font size': 'Ukuran font',
+  'Color palette': 'Palet warna',
+  'Grayscale': 'Abu-abu',
+  'Amber': 'Kuning ambar',
+  'Terminal preview': 'Pratinjau terminal',
+  'Reset terminal appearance': 'Atur ulang tampilan terminal',
+  'Default': 'Bawaan',
+  'Auto follows your operating system’s theme.': 'Otomatis mengikuti tema sistem operasi.',
   'Optional skills': 'Skill opsional',
   'Make your agent more capable': 'Bantu agent bekerja lebih baik',
   'This agent has no skills loaded. Add specialized instructions, or keep working without them.': 'Agent ini belum memuat skill. Tambahkan panduan khusus, atau tetap bekerja tanpanya.',
