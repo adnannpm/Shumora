@@ -128,7 +128,7 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
       window.removeEventListener('resize', dismissOnBlur)
     }
   }, [tabMenu])
-  useEffect(() => { setTabMenu(null) }, [page, layout.tree])
+  useEffect(() => { setTabMenu(null) }, [page, layout.tree, spaceState.active])
   useEffect(() => {
     if (tabMenu && !sessions.some(session => session.id === tabMenu.id)) setTabMenu(null)
   }, [sessions, tabMenu])
@@ -229,7 +229,6 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
     }).catch(e => { if (!disposed) setError(String(e)) })
     return () => { disposed = true; unsubscribe() }
   }, [])
-  const activeSession = sessions.find(s => s.id === layout.groups[layout.focused]?.active)
   function selectTerminal(id: string) {
     setPage('workspace')
     dispatchSpace({ type: 'locate', id })
@@ -238,7 +237,7 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
     return sessions.find(s => s.id === layout.groups[group]?.active)
   }
   function groupFolder(group: number) {
-    return groupActiveSession(group)?.cwd || folder
+    return activeSpace?.rootFolder || groupActiveSession(group)?.cwd || folder
   }
   function requestSession(group = layout.focused, orientation?: Layout['orientation'], chooseFolder = false) {
     void createSession({ group, orientation, chooseFolder })
@@ -247,6 +246,7 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
     group?: number
     orientation?: Layout['orientation']
     chooseFolder?: boolean
+    duplicate?: boolean
     selectedFolder?: string
     reportToModal?: boolean
     agent?: LaunchHarness
@@ -255,6 +255,7 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
     group = layout.focused,
     orientation,
     chooseFolder = false,
+    duplicate = false,
     selectedFolder,
     reportToModal = false,
     agent
@@ -264,9 +265,11 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
     setError('')
     try {
       const source = groupActiveSession(group)
-      const cwd = selectedFolder ?? (chooseFolder
-        ? await window.workspace.chooseFolder(groupFolder(group))
-        : source ? await window.workspace.creationFolder(source.id) : folder)
+      let cwd: string | null = selectedFolder ?? activeSpace?.rootFolder ?? folder
+      if (selectedFolder === undefined) {
+        if (chooseFolder) cwd = await window.workspace.chooseFolder(groupFolder(group))
+        else if (source && (duplicate || !activeSpace?.rootFolder)) cwd = await window.workspace.creationFolder(source.id)
+      }
       if (cwd === null) return
       setCreatingGroup(group)
       const session = agent === undefined ? await window.workspace.create(cwd) : await window.workspace.create(cwd, agent)
@@ -371,8 +374,8 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
       onPage={value => { if (value === 'settings') { openSettings(); return } setFindSkills(false); setPage(value) }}
       collapsed={sidebarCollapsed} onCollapsedChange={setSidebarCollapsed} search={<TerminalSearch sessions={sessions} onSelect={selectTerminal} />}
       agents={<SpaceSidebar spaces={spaceState.spaces} active={spaceState.active} sessions={sessions} collapsed={sidebarCollapsed}
-        onCreate={name => dispatchSpace({ type: 'create-space', id: crypto.randomUUID(), name })}
-        onRename={(id, name) => dispatchSpace({ type: 'rename-space', id, name })} onClose={closeSpace}
+        defaultFolder={folder} onCreate={(name, rootFolder) => dispatchSpace({ type: 'create-space', id: crypto.randomUUID(), name, rootFolder })}
+        onEdit={(id, name, rootFolder) => dispatchSpace({ type: 'edit-space', id, name, rootFolder })} onClose={closeSpace}
         onSpace={id => dispatchSpace({ type: 'select-space', id })} onTerminal={selectTerminal} />} />
     <main className="flex min-w-0 flex-1 flex-col" style={{ display: page === 'workspace' ? 'flex' : 'none' }}>
       <div className="tab-workspace" ref={area}>
@@ -443,7 +446,7 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
       <footer className="statusbar terminal-statusbar">
         <span>{sessions.filter(s => s.status === 'running').length} {t("processes running")}</span>
         {activeSpace && <div className="terminal-secondary-actions">
-          <button type="button" className="layout-icon-button" title={activeSession?.cwd || folder} aria-label={t("New terminal in folder…")} disabled={busy} onClick={() => requestSession(layout.focused, undefined, true)}><FolderOpen size={16} aria-hidden="true" /></button>
+          <button type="button" className="layout-icon-button" title={groupFolder(layout.focused)} aria-label={t("New terminal in folder…")} disabled={busy} onClick={() => requestSession(layout.focused, undefined, true)}><FolderOpen size={16} aria-hidden="true" /></button>
           {focusedSession && <GitReviewButton onOpenWorktree={selectedFolder => createSession({ selectedFolder, reportToModal: true })} key={focusedSession.id} sessionId={focusedSession.id} sessionName={focusedSession.name} sessions={sessions} visible={page === 'workspace'} />}
           <div className="layout-switch" role="group" aria-label={t("Terminal layout")}>
           {split && <button type="button" className="layout-icon-button" title={t(zoomed ? 'Restore panes' : 'Zoom active pane')} aria-label={t(zoomed ? 'Restore panes' : 'Zoom active pane')} onClick={() => setZoomAnchor(zoomed ? null : layout.groups[layout.focused].active)}>
@@ -503,7 +506,14 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
         setTabMenu(null)
         if (session) { renameDone.current = false; setRenaming({ id: session.id, name: session.name }) }
       }}>{t('Rename')}</button>
-      <button type="button" role="menuitem" disabled={busy} onClick={() => { const group = tabMenu.group; setTabMenu(null); void createSession({ group }) }}>{t('Duplicate')}</button>
+      <button type="button" role="menuitem" disabled={busy} onClick={() => { const group = tabMenu.group; setTabMenu(null); void createSession({ group, duplicate: true }) }}>{t('Duplicate')}</button>
+      {spaceState.spaces.filter(space => space.id !== activeSpace?.id).map(space =>
+        <button type="button" role="menuitem" key={space.id} onClick={() => {
+          setZoomAnchor(null)
+          dispatchSpace({ type: 'move-tab', id: tabMenu.id, destination: space.id })
+          setTabMenu(null)
+        }}>{t('Move to {name}', { name: space.name })}</button>
+      )}
     </div></Portal>}
     <Dialog.Root role="alertdialog" open={closeTarget !== null} placement="center" size="sm" initialFocusEl={() => cancelClose.current} closeOnInteractOutside={false} onOpenChange={({ open }) => { if (!open && !closing.length) setCloseTarget(null) }}>
       <Portal>
