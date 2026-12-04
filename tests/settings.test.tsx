@@ -122,3 +122,17 @@ it('falls back to light for invalid stored theme', () => {
   render(<Provider><Settings /></Provider>)
   expect(screen.getByRole('radio', { name: 'Light' }).getAttribute('aria-checked')).toBe('true')
 })
+
+it('saves terminal controls independently and resets them to local Ghostty', async () => {
+  const { readTerminalPreferences, terminalDefaults } = await import('../src/renderer/src/theme')
+  render(<Provider><Settings /></Provider>)
+  fireEvent.click(screen.getByRole('button', { name: 'Workspace' }))
+  fireEvent.change(screen.getByLabelText('Font family'), { target: { value: 'Menlo' } })
+  fireEvent.change(screen.getByLabelText('Font size'), { target: { value: '24' } })
+  fireEvent.change(screen.getByLabelText('Color palette'), { target: { value: 'Amber' } })
+  expect(readTerminalPreferences()).toEqual({ font: 'Menlo', size: 24, palette: 'Amber' })
+  expect(screen.getByLabelText('Terminal preview').style.fontFamily).toMatch(/Menlo.*monospace/)
+  expect(window.localStorage.getItem('shumora.theme')).toBe('light')
+  fireEvent.click(screen.getByRole('button', { name: 'Reset terminal appearance' }))
+  expect(readTerminalPreferences()).toEqual(terminalDefaults)
+})

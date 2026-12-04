@@ -1,11 +1,12 @@
 import { Button, Dialog, Portal } from '@chakra-ui/react'
+import { getTerminalAppearance, subscribeTerminalAppearance } from './theme'
 import { useLanguage } from './Language'
 import { useEffect, useRef, useState } from 'react'
 import { createTerminalEngine, type ScrollbackSnapshot } from './terminal-engine'
 import { terminalClipboardHandler } from './terminal-clipboard'
 import type { Session, SessionEvent } from '../../shared/types'
 
-export function TerminalPane({ session, visible, focused, autoFocusBlocked = false, onFocus }: { session: Session; visible: boolean; focused: boolean; autoFocusBlocked?: boolean; onFocus: () => void }) {
+export function TerminalPane({ session, visible, focused, zoomed = false, autoFocusBlocked = false, onFocus }: { session: Session; visible: boolean; focused: boolean; zoomed?: boolean; autoFocusBlocked?: boolean; onFocus: () => void }) {
   const { t } = useLanguage()
   const [replay, setReplay] = useState<{ id: string; generation: number; truncated: boolean }>()
   const [scrollback, setScrollback] = useState<ScrollbackSnapshot>()
@@ -71,8 +72,17 @@ export function TerminalPane({ session, visible, focused, autoFocusBlocked = fal
         void window.workspace.resize(session.id, nextCols, nextRows).catch(report)
       }
       fit.current = resize
+      const applyAppearance = () => {
+        const { fontSize, fontFamily, filter } = getTerminalAppearance()
+        element.style.filter = filter
+        if (term.options.fontFamily !== fontFamily) term.options.fontFamily = fontFamily
+        if (term.options.fontSize !== fontSize) term.options.fontSize = fontSize
+        resize()
+      }
+      const unsubscribeAppearance = subscribeTerminalAppearance(applyAppearance)
+      applyAppearance()
       const observer = new ResizeObserver(resize)
-      teardown = () => { observer.disconnect(); input.dispose(); engine.dispose() }
+      teardown = () => { unsubscribeAppearance(); observer.disconnect(); input.dispose(); engine.dispose() }
       observer.observe(element)
       if (shouldFocus.current) term.focus()
       const initial = await snapshot
@@ -99,7 +109,7 @@ export function TerminalPane({ session, visible, focused, autoFocusBlocked = fal
     if (!visible) return
     const frame = requestAnimationFrame(() => { fit.current?.(); if (shouldFocus.current) engineRef.current?.terminal.focus() })
     return () => cancelAnimationFrame(frame)
-  }, [visible, focused])
+  }, [visible, focused, zoomed])
   useEffect(() => { if (!visible) setScrollback(undefined) }, [visible])
   const canOpenScrollback = replay?.id === session.id && replay.generation === session.generation
   const snapshotOpen = !!scrollback && visible && canOpenScrollback

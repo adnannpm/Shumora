@@ -1,5 +1,14 @@
 // Simplified Chinese UI copy. User content, package metadata and terminal output stay untouched.
 export const chinese: Record<string, string> = {
+  'Font family': '字体',
+  'Font size': '字号',
+  'Color palette': '配色方案',
+  'Grayscale': '灰度',
+  'Amber': '琥珀色',
+  'Terminal preview': '终端预览',
+  'Reset terminal appearance': '重置终端外观',
+  'Default': '默认',
+  'Auto follows your operating system’s theme.': '自动模式跟随操作系统主题。',
   'Optional skills': '可选技能',
   'Make your agent more capable': '让助手更得心应手',
   'This agent has no skills loaded. Add specialized instructions, or keep working without them.': '此助手尚未加载技能。你可以添加专项指引，也可以直接继续工作。',
@@ -315,6 +324,7 @@ export const chinese: Record<string, string> = {
   'Manage the divisions available in Council member dropdowns. Changes apply to new discussions.': '管理议事会成员下拉菜单中的部门。更改适用于新讨论。', 'Role name': '角色名称', 'Add role': '添加角色', 'Save role': '保存角色', 'Edit role {name}': '编辑角色 {name}', 'Delete role {name}': '删除角色 {name}', 'Could not save Council roles.': '无法保存议事会角色。', 'A role with this name already exists.': '已存在同名角色。', 'Division, e.g. Design': '部门，例如设计', 'Meeting leader': '会议负责人', 'You': '你', '· AI moderator': '· AI 主持人',
   'Start meeting': '开始会议', 'Led by you': '由你主持', 'Take over': '接管主持', 'Pause meeting': '暂停会议', 'Resume meeting': '继续会议', 'End meeting': '结束会议', 'Meeting discussion': '会议讨论', 'Discussion board': '讨论区', 'One room. Different perspectives.': '同一空间，不同视角。', 'Collect ideas, challenge assumptions, and turn the discussion into a clear plan.': '汇集想法，质疑假设，并将讨论转化为清晰的计划。', 'Next speaker': '下一位发言者', ' (unavailable)': '（不可用）', 'Your direction': '你的指导意见', 'Ask for feedback, challenge an idea, or request a summary…': '征求反馈、质疑想法或请求总结…', 'Sending…': '正在发送…', 'Request response': '请求回复', 'Participant response': '参与者回复', 'Publish response': '发布回复', 'Meeting context': '会议上下文', 'Speaker’s live terminal': '发言者的实时终端', 'Select participants and start the meeting to view a speaker.': '选择参与者并开始会议后，可查看发言者。', 'Decisions and action items': '决策与行动事项', 'Invite {name}': '邀请 {name}', 'Division for {name}': '{name} 的部门', 'AI moderator: {name}': 'AI 主持人：{name}',
   'Contributor': '贡献者', 'Unavailable': '不可用', 'Running': '运行中', 'Exited': '已退出', 'Failed': '失败', 'Terminal layout': '终端布局', 'New terminal': '新建终端', 'New terminal in folder…': '在文件夹中新建终端…', 'Active terminal folder. Click to open a new terminal in another folder.': '当前终端的文件夹。点击可在其他文件夹中新建终端。', 'Loading folder…': '正在加载文件夹…',
+  'Zoom active pane': '放大当前窗格', 'Restore panes': '还原窗格',
   'Split right': '向右拆分', 'Split down': '向下拆分', '+ Split right': '+ 向右拆分', '+ Split down': '+ 向下拆分', 'New session in split right': '在右侧拆分中新建会话', 'New session in split down': '在下方拆分中新建会话', 'Merge groups': '合并分组', 'Dismiss': '关闭提示', 'Rename terminal': '重命名终端', 'New session': '新建会话', 'Move active tab to other group': '将当前标签页移到其他分组', 'Resize terminal groups': '调整终端分组大小', 'No open sessions': '没有打开的会话', 'Create a Pi session to start working.': '新建 Pi 会话以开始工作。', 'Single group': '单一分组', 'processes running': '个进程正在运行', '· Hidden sessions keep running': '· 隐藏的会话仍会继续运行',
   'Cancel': '取消', 'Closing…': '正在关闭…', 'Stop and close': '停止并关闭', 'Closing this terminal ends its session and can interrupt running commands.': '关闭此终端将结束其会话，并可能中断正在运行的命令。', 'Session needs attention': '会话需要处理', 'Process exited': '进程已退出', '. Restart to begin a new Pi process; this does not resume the previous conversation.': '。重启会创建新的 Pi 进程，不会恢复之前的对话。', 'Stop this session': '停止此会话', 'Restart this session': '重启此会话',
   'Resize sidebar': '调整侧栏宽度',

@@ -1112,3 +1112,9 @@ form.meeting-direction button { height: 36px; min-width: 110px; padding: 7px 12p
   .council-composer-actions { gap: 4px; }
   form.meeting-direction button { min-width: 0; padding-inline: 8px; font-size: 12px; }
 }
+
+.terminal-preferences { display: grid; gap: .75rem; margin-top: 1rem; }
+.terminal-preferences legend { font-weight: 600; margin-bottom: .5rem; }
+.terminal-preferences label { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.terminal-preferences pre { padding: .75rem; border-radius: .375rem; overflow: auto; }
+.terminal-preferences button { justify-self: start; text-decoration: underline; }
