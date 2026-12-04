@@ -9,6 +9,8 @@ type SpacesAction =
   | { type: 'restore'; ids: string[]; legacy?: unknown; saved?: unknown }
   | { type: 'create-space'; id: string; name: string }
   | { type: 'select-space'; id: string }
+  | { type: 'rename-space'; id: string; name: string }
+  | { type: 'close-space'; id: string }
   | { type: 'locate'; id: string }
   | { type: 'layout'; spaceId?: string; action: LayoutAction }
 
@@ -36,6 +38,11 @@ export function spacesReducer(state: SpacesState, action: SpacesAction): SpacesS
     }
     case 'create-space': return { active: action.id, spaces: [...state.spaces, { id: action.id, name: action.name, layout: initialLayout }] }
     case 'select-space': return state.spaces.some(s => s.id === action.id) ? { ...state, active: action.id } : state
+    case 'rename-space': return { ...state, spaces: state.spaces.map(space => space.id === action.id ? { ...space, name: action.name } : space) }
+    case 'close-space': {
+      const spaces = state.spaces.filter(space => space.id !== action.id || space.layout.groups.some(group => group.ids.length))
+      return { spaces, active: spaces.some(space => space.id === state.active) ? state.active : spaces[0]?.id ?? null }
+    }
     case 'locate': {
       const space = state.spaces.find(s => s.layout.groups.some(g => g.ids.includes(action.id)))
       if (!space) return state

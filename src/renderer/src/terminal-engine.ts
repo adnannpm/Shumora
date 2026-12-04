@@ -19,7 +19,8 @@ export async function createTerminalEngine(host: HTMLDivElement, cancelled: () =
   if (cancelled()) return
   const appearance = getTerminalAppearance()
   const term = new Terminal({
-    ...appearance, cursorBlink: true, scrollback: SCROLLBACK, ghostty: instance
+    theme: appearance.theme, fontFamily: appearance.fontFamily, fontSize: appearance.fontSize,
+    cursorBlink: true, scrollback: SCROLLBACK, ghostty: instance
   })
   const surface = document.createElement('div')
   surface.className = 'ghostty-surface'

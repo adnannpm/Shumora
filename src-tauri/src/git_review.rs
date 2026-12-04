@@ -461,6 +461,96 @@ pub fn branches(cwd: &Path) -> Result<Value, String> {
     Ok(json!({ "current": current, "local": local, "remote": remote }))
 }
 
+pub fn create_worktree(
+    cwd: &Path,
+    repository: &str,
+    branch: &str,
+    base: Option<&str>,
+    destination: &str,
+) -> Result<String, String> {
+    let current = root(cwd)?.ok_or("Not a Git repository")?;
+    if current != repository {
+        return Err("The terminal repository changed. Review the worktree details again.".into());
+    }
+    let dir = Path::new(&current);
+    if branch.is_empty()
+        || branch.starts_with('-')
+        || branch == "HEAD"
+        || git(
+            dir,
+            &["check-ref-format", &format!("refs/heads/{branch}")],
+            4096,
+        )?
+        .code
+            != 0
+    {
+        return Err("Invalid branch name".into());
+    }
+    let path = Path::new(destination);
+    if !path.is_absolute() || path.components().any(|part| part == Component::ParentDir) {
+        return Err("Enter an absolute destination without parent-directory components".into());
+    }
+    let parent = path
+        .parent()
+        .ok_or("Choose a new folder")?
+        .canonicalize()
+        .map_err(|_| "Destination parent folder must already exist")?;
+    let path = parent.join(path.file_name().ok_or("Choose a new folder")?);
+    if path.starts_with(dir.canonicalize().map_err(|e| e.to_string())?) {
+        return Err("Choose a destination outside the original checkout".into());
+    }
+    if path.symlink_metadata().is_ok() {
+        return Err(
+            "Destination already exists and may contain changes. Choose a new folder.".into(),
+        );
+    }
+    let target = path.to_str().ok_or("Invalid destination")?;
+    let reference = format!("refs/heads/{branch}");
+    let exists = git(dir, &["show-ref", "--verify", "--quiet", &reference], 4096)?.code == 0;
+    let mut args = vec!["worktree", "add"];
+    let commit;
+    if let Some(base) = base {
+        if exists {
+            return Err(
+                "Branch already exists. Select the existing branch or choose a new name.".into(),
+            );
+        }
+        if base != "HEAD" && !base.starts_with("refs/heads/") && !base.starts_with("refs/remotes/")
+        {
+            return Err("Invalid base branch".into());
+        }
+        if base != "HEAD" && git(dir, &["check-ref-format", base], 4096)?.code != 0 {
+            return Err("Invalid base branch".into());
+        }
+        let resolved = git(
+            dir,
+            &["rev-parse", "--verify", &format!("{base}^{{commit}}")],
+            4096,
+        )?;
+        if resolved.code != 0 {
+            return Err("Base branch has no commit".into());
+        }
+        commit = resolved.text.trim().to_owned();
+        args.extend(["-b", branch, "--", target, &commit]);
+    } else {
+        if !exists {
+            return Err("Local branch no longer exists".into());
+        }
+        args.extend(["--", target, branch]);
+    }
+    let result = Command::new("git")
+        .args(args)
+        .current_dir(dir)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|e| e.to_string())?;
+    if !result.status.success() {
+        return Err(String::from_utf8_lossy(&result.stderr).trim().to_owned());
+    }
+    Ok(target.to_owned())
+}
+
 pub fn switch_branch(cwd: &Path, target: &str, options: SwitchOptions) -> Result<Value, String> {
     if target.is_empty()
         || target.encode_utf16().count() > 250

@@ -235,3 +235,28 @@ it.each([true, false])('preserves reading position on split resize (at bottom: %
   act(() => resize())
   expect(resizePty).toHaveBeenCalledTimes(1)
 })
+
+it('refits both live panes after a font size change and preserves focus and output', async () => {
+  const { setTerminalPreferences, terminalDefaults } = await import('../src/renderer/src/theme')
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(600)
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(350)
+  const resize = vi.fn(async () => {})
+  const session: Session = { id: 'one', name: 'Shell', cwd: '/', agent: 'shell', status: 'running', generation: 1 }
+  window.workspace = { resize, snapshot: async () => ({ session, output: 'history', seq: 1 }), onEvent: () => () => {} } as any
+  render(<Provider><button>Settings</button>{['one', 'two'].map(id =>
+    <TerminalPane key={id} session={{ ...session, id }} visible focused={false} onFocus={() => {}} />
+  )}</Provider>)
+  await waitFor(() => expect(terminals.map(term => term.output)).toEqual([['history'], ['history']]))
+  const button = screen.getByRole('button', { name: 'Settings' })
+  button.focus()
+  try {
+    fitting.ghosttyCols = 41
+    act(() => setTerminalPreferences({ ...terminalDefaults, size: 24 }))
+    for (const id of ['one', 'two']) expect(resize).toHaveBeenCalledWith(id, 41, 24)
+    expect(terminals.map(term => [term.options.fontSize, term.disposed, term.output])).toEqual([
+      [24, false, ['history']], [24, false, ['history']]
+    ])
+    expect(document.activeElement).toBe(button)
+  } finally { act(() => setTerminalPreferences(terminalDefaults)) }
+})

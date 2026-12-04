@@ -212,3 +212,26 @@ it('supports multi-file checkbox selection for git add and git restore', async (
   fireEvent.click(screen.getByText('git add (1)'))
   await waitFor(() => expect(mock.gitStage).toHaveBeenCalledWith('one', ['file1.ts']))
 })
+
+it('reviews a worktree before creation and opens its terminal only on request', async () => {
+  const destination = '/tmp/task with spaces'
+  const gitCreateWorktree = vi.fn(async () => destination)
+  const onOpen = vi.fn(async () => {})
+  const mock = { ...api([]), gitStatus: vi.fn(async () => ({ isRepo: true, root: '/repo', branch: 'main', changes: [] })), gitCreateWorktree }
+  window.workspace = mock as any
+  render(<Provider><GitReviewButton sessionId="one" visible onOpenWorktree={onOpen}
+    sessions={[{ id: 'one', name: 'Original', cwd: '/repo', status: 'running', generation: 1, agent: 'shell' }]} /></Provider>)
+  fireEvent.click(await screen.findByTitle('Working tree clean'))
+  fireEvent.click(await screen.findByRole('button', { name: 'New worktree' }))
+  fireEvent.change(await screen.findByLabelText('New branch'), { target: { value: 'issue-44' } })
+  fireEvent.change(screen.getByLabelText('Destination folder'), { target: { value: destination } })
+  expect(await screen.findByText(/Repository \/repo · issue-44 from HEAD/)).toBeTruthy()
+  expect(gitCreateWorktree).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: 'Create worktree' }))
+  const open = await screen.findByRole('button', { name: 'Open in terminal' })
+  expect(gitCreateWorktree).toHaveBeenCalledWith('one', '/repo', 'issue-44', 'HEAD', destination)
+  expect(onOpen).not.toHaveBeenCalled()
+  fireEvent.click(open)
+  await waitFor(() => expect(onOpen).toHaveBeenCalledWith(destination))
+  expect(mock.gitSwitch).not.toHaveBeenCalled()
+})

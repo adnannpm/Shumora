@@ -1,10 +1,11 @@
+import { getTerminalAppearance, subscribeTerminalAppearance } from './theme'
 import { useLanguage } from './Language'
 import { useEffect, useRef, useState } from 'react'
 import { createTerminalEngine, type PaneTerminal } from './terminal-engine'
 import { terminalClipboardHandler } from './terminal-clipboard'
 import type { Session, SessionEvent } from '../../shared/types'
 
-export function TerminalPane({ session, visible, focused, autoFocusBlocked = false, onFocus }: { session: Session; visible: boolean; focused: boolean; autoFocusBlocked?: boolean; onFocus: () => void }) {
+export function TerminalPane({ session, visible, focused, zoomed = false, autoFocusBlocked = false, onFocus }: { session: Session; visible: boolean; focused: boolean; zoomed?: boolean; autoFocusBlocked?: boolean; onFocus: () => void }) {
   const { t } = useLanguage()
   const shouldFocus = useRef(false)
   shouldFocus.current = visible && focused && !autoFocusBlocked
@@ -66,8 +67,17 @@ export function TerminalPane({ session, visible, focused, autoFocusBlocked = fal
         void window.workspace.resize(session.id, nextCols, nextRows).catch(report)
       }
       fit.current = resize
+      const applyAppearance = () => {
+        const { fontSize, fontFamily, filter } = getTerminalAppearance()
+        element.style.filter = filter
+        if (term.options.fontFamily !== fontFamily) term.options.fontFamily = fontFamily
+        if (term.options.fontSize !== fontSize) term.options.fontSize = fontSize
+        resize()
+      }
+      const unsubscribeAppearance = subscribeTerminalAppearance(applyAppearance)
+      applyAppearance()
       const observer = new ResizeObserver(resize)
-      teardown = () => { observer.disconnect(); input.dispose(); engine.dispose() }
+      teardown = () => { unsubscribeAppearance(); observer.disconnect(); input.dispose(); engine.dispose() }
       observer.observe(element)
       if (shouldFocus.current) term.focus()
       const initial = await snapshot
@@ -92,7 +102,7 @@ export function TerminalPane({ session, visible, focused, autoFocusBlocked = fal
     if (!visible) return
     const frame = requestAnimationFrame(() => { fit.current?.(); if (shouldFocus.current) terminal.current?.focus() })
     return () => cancelAnimationFrame(frame)
-  }, [visible, focused])
+  }, [visible, focused, zoomed])
   return <section className={`terminal-pane dark ${focused ? 'focused' : ''}`} style={{ display: visible ? 'flex' : 'none' }} onPointerDown={onFocus} aria-label={`${session.name} terminal`}>
     <div className="pane-header">
       <div><span className={`status-dot ${session.status}`} /><strong>{session.name}</strong><span className="pane-state">{session.status === 'running' ? t("Running") : session.status === 'error' ? t("Failed") : t("Exited")}</span><span className="pane-cwd" title={session.cwd}>{session.cwd}</span></div>

@@ -35,8 +35,10 @@ function setup(count = 1, approved = true, defaultAgent: Session['agent'] = 'pi'
     gitCommitModels: vi.fn(),
     gitGenerateMessage: vi.fn(),
     gitBranches: vi.fn(),
+    gitCreateWorktree: vi.fn(),
     gitSwitch: vi.fn(),
     list: vi.fn(async () => sessions),
+    creationFolder: vi.fn(async id => sessions.find(s => s.id === id)!.cwd),
     create: vi.fn(async (cwd = '/tmp', agent: Session['agent'] = defaultAgent) => {
       const n = ++counter
       const s: Session = {
@@ -100,7 +102,7 @@ it('creates a named empty Space and keeps the existing terminal in Default', asy
   expect(screen.getByRole('button', { name: 'Agents' }).getAttribute('aria-pressed')).toBe('true')
   const spaces = screen.getByRole('region', { name: 'Spaces' })
   expect(spaces.contains(screen.getByRole('button', { name: 'New Space' }))).toBe(true)
-  expect(screen.getByRole('button', { name: 'Default' }).getAttribute('aria-expanded')).toBe('true')
+  expect(screen.getByRole('button', { name: 'Toggle Default' }).getAttribute('aria-expanded')).toBe('true')
   fireEvent.click(screen.getByRole('button', { name: 'New Space' }))
   fireEvent.change(await screen.findByRole('textbox', { name: 'Space name' }), { target: { value: 'Frontend' } })
   fireEvent.click(screen.getByRole('button', { name: 'Create Space' }))
@@ -109,10 +111,36 @@ it('creates a named empty Space and keeps the existing terminal in Default', asy
   expect(api.create).not.toHaveBeenCalled()
   await launchCli(1)
   expect(await screen.findByRole('tab', { name: 'new CLI' })).toBeTruthy()
+  const firstToggle = screen.getByRole('button', { name: 'Toggle Default' })
+  const secondToggle = screen.getByRole('button', { name: 'Toggle Frontend' })
+  expect(firstToggle.getAttribute('aria-expanded')).toBe('true')
+  expect(secondToggle.getAttribute('aria-expanded')).toBe('true')
+  fireEvent.click(firstToggle)
+  expect(firstToggle.getAttribute('aria-expanded')).toBe('false')
+  expect(secondToggle.getAttribute('aria-expanded')).toBe('true')
   fireEvent.click(screen.getByRole('button', { name: 'Default' }))
   expect(screen.getByRole('tab', { name: 'Pi 1' })).toBeTruthy()
   expect(screen.queryByRole('tab', { name: 'new CLI' })).toBeNull()
   expect(api.close).not.toHaveBeenCalled()
+})
+
+it('renames and closes a Space from its left-click actions menu', async () => {
+  const api = setup()
+  await screen.findByRole('tab', { name: 'Pi 1' })
+  fireEvent.click(screen.getByRole('button', { name: 'Terminals' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Actions for Default' }))
+  await selectMenuItem(await screen.findByRole('menuitem', { name: 'Rename Space' }))
+  fireEvent.change(await screen.findByRole('textbox', { name: 'Space name' }), { target: { value: 'Backend' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Rename' }))
+  const actions = await screen.findByRole('button', { name: 'Actions for Backend' })
+  expect(screen.getByRole('tab', { name: 'Pi 1' })).toBeTruthy()
+  fireEvent.click(actions)
+  await selectMenuItem(await screen.findByRole('menuitem', { name: 'Close Space' }))
+  await screen.findByRole('alertdialog', { name: 'Close Backend?' })
+  expect(api.close).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: 'Close Space' }))
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Actions for Backend' })).toBeNull())
+  expect(api.close).toHaveBeenCalledWith('1')
 })
 
 it('starts with empty Agents and launches a detected harness only after selecting a Space', async () => {
@@ -449,13 +477,18 @@ it('collapses a group after its last tab closes without closing the remaining pr
 })
 it('explicitly creates a split partner when only one tab exists', async () => {
   const api = setup(); await screen.findByRole('tab', { name: 'Pi 1' })
+  vi.mocked(api.creationFolder).mockImplementation(async id => id === '1' ? '/left pane' : '/right pane')
   fireEvent.click(screen.getByRole('button', { name: 'New session in split right' }))
   await screen.findByRole('tab', { name: 'Pi 2' })
-  expect(api.create).toHaveBeenCalledTimes(1)
+  expect(api.create).toHaveBeenLastCalledWith('/left pane')
+  await launchCli(2)
+  await screen.findByRole('tab', { name: 'Pi 3' })
+  expect(api.create).toHaveBeenLastCalledWith('/right pane')
   expect(screen.getAllByRole('tablist')).toHaveLength(2)
   fireEvent.click(screen.getByRole('button', { name: 'New terminal in folder…' }))
   await screen.findByRole('tab', { name: 'Pi 3' })
-  expect(api.create).toHaveBeenLastCalledWith('/project')
+  await waitFor(() => expect(api.create).toHaveBeenLastCalledWith('/project'))
+  expect(api.creationFolder).toHaveBeenCalledTimes(2)
 })
 it('opens only rename and duplicate on right click and renames the selected tab', async () => {
   const api = setup(2)
@@ -613,4 +646,37 @@ it('creates up to four panes from the focused session and disables further split
   expect(screen.getByRole('button', { name: 'New session in split right' }).hasAttribute('disabled')).toBe(true)
   expect(api.create).toHaveBeenCalledTimes(3)
   expect(api.restart).not.toHaveBeenCalled(); expect(api.stop).not.toHaveBeenCalled()
+})
+
+it('zooms one of three panes and restores its focus and split geometry', async () => {
+  const api = setup(3)
+  await screen.findByRole('tab', { name: 'Pi 1' })
+  fireEvent.click(screen.getByRole('button', { name: 'Split right' }))
+  fireEvent.click(screen.getByRole('tab', { name: 'Pi 2' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Split down' }))
+  fireEvent.keyDown(screen.getAllByRole('separator', { name: 'Resize terminal groups' })[0], { key: 'ArrowRight' })
+  const terminals = ['1', '2', '3'].map(id => screen.getByTestId(id))
+  const geometry = () => terminals.map(node => node.parentElement!.style.cssText)
+  const original = geometry()
+  const zoom = () => fireEvent.click(screen.getByRole('button', { name: 'Zoom active pane' }))
+  zoom()
+  expect(screen.getAllByRole('tabpanel')).toEqual([terminals[1].parentElement])
+  expect(screen.queryByRole('separator', { name: 'Resize terminal groups' })).toBeNull()
+  expect(geometry()[1]).not.toBe(original[1])
+  fireEvent.click(screen.getByRole('button', { name: 'Restore panes' }))
+  expect(geometry()).toEqual(original)
+  expect(terminals[1].dataset.focused).toBe('true')
+  zoom()
+  fireEvent.click(screen.getByRole('button', { name: 'Settings' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Terminals' }))
+  expect(geometry()).toEqual(original)
+  zoom()
+  fireEvent.click(screen.getByRole('button', { name: 'Close Pi 2' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Close' }))
+  await waitFor(() => expect(screen.getAllByRole('tabpanel')).toHaveLength(2))
+  expect(screen.getByTestId('1')).toBe(terminals[0])
+  expect(screen.getByTestId('3')).toBe(terminals[2])
+  expect(api.close).toHaveBeenCalledTimes(1)
+  expect(api.stop).not.toHaveBeenCalled()
+  expect(api.restart).not.toHaveBeenCalled()
 })
