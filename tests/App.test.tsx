@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 import React from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { Session, WorkspaceAPI } from '../src/shared/types'
 vi.mock('../src/renderer/src/TerminalPane', () => ({ TerminalPane: ({ session, visible, focused, autoFocusBlocked, onFocus }: { session: Session; visible: boolean; focused: boolean; autoFocusBlocked: boolean; onFocus: () => void }) => <div data-testid={session.id} data-visible={visible} data-focused={focused && !autoFocusBlocked} onClick={onFocus}>{session.error}</div> }))
 import App from '../src/renderer/src/App'
 import { Provider } from '../src/renderer/src/Provider'
+import { layoutPresetsKey } from '../src/renderer/src/layout-presets'
 beforeEach(() => {
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
   vi.stubGlobal('localStorage', { getItem: () => 'true', setItem() {} })
@@ -94,6 +95,65 @@ async function launchCli(group: number) {
   await waitFor(() => expect(menu.querySelector('[data-value="shell"]')?.hasAttribute('data-highlighted')).toBe(true))
   fireEvent.keyDown(menu, { key: 'Enter' })
 }
+
+it('saves, reapplies and deletes named layouts from the terminal toolbar', async () => {
+  const storage = new Map<string, string>()
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => storage.get(key) ?? null,
+    setItem: (key: string, value: string) => storage.set(key, value),
+  })
+  const api = setup(3)
+  await screen.findByRole('tab', { name: 'Pi 1' })
+
+  async function openPresets() {
+    fireEvent.click(screen.getByRole('button', { name: 'Layout presets' }))
+    return within(await screen.findByRole('dialog', { name: 'Layout presets' }))
+  }
+  function savePreset(dialog: ReturnType<typeof within>, name: string) {
+    fireEvent.change(dialog.getByRole('textbox', { name: 'Preset name' }), { target: { value: name } })
+    fireEvent.click(dialog.getByRole('button', { name: 'Save current layout' }))
+  }
+
+  let dialog = await openPresets()
+  savePreset(dialog, 'One pane')
+  fireEvent.click(dialog.getByRole('button', { name: 'Close' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Split down' }))
+  let separator = screen.getByRole('separator', { name: 'Resize terminal groups' })
+  fireEvent.keyDown(separator, { key: 'ArrowDown' })
+  fireEvent.keyDown(separator, { key: 'ArrowDown' })
+  dialog = await openPresets()
+  savePreset(dialog, 'Stacked')
+  expect(JSON.parse(storage.get(layoutPresetsKey)!)).toEqual([
+    { name: 'One pane', tree: 0 },
+    { name: 'Stacked', tree: { orientation: 'down', ratio: 60, first: 0, second: 1 } },
+  ])
+
+  fireEvent.click(dialog.getByRole('button', { name: 'Apply preset One pane' }))
+  await screen.findByRole('button', { name: 'Layout presets' })
+  expect(screen.queryByRole('separator', { name: 'Resize terminal groups' })).toBeNull()
+  expect(screen.getAllByRole('tab')).toHaveLength(3)
+
+  dialog = await openPresets()
+  fireEvent.click(dialog.getByRole('button', { name: 'Apply preset Stacked' }))
+  separator = await screen.findByRole('separator', { name: 'Resize terminal groups' })
+  expect(separator.getAttribute('aria-orientation')).toBe('horizontal')
+  expect(separator.getAttribute('aria-valuenow')).toBe('60')
+  expect(screen.getAllByRole('tab')).toHaveLength(3)
+  expect(screen.getByTestId('1').getAttribute('data-focused')).toBe('true')
+  expect(api.close).not.toHaveBeenCalled()
+  expect(api.create).not.toHaveBeenCalled()
+
+  fireEvent.click(screen.getByRole('button', { name: 'Zoom active pane' }))
+  expect(screen.queryByRole('separator', { name: 'Resize terminal groups' })).toBeNull()
+  dialog = await openPresets()
+  fireEvent.click(dialog.getByRole('button', { name: 'Apply preset Stacked' }))
+  await screen.findByRole('separator', { name: 'Resize terminal groups' })
+
+  dialog = await openPresets()
+  fireEvent.click(dialog.getByRole('button', { name: 'Delete preset One pane' }))
+  expect(dialog.queryByRole('button', { name: 'Apply preset One pane' })).toBeNull()
+  expect(JSON.parse(storage.get(layoutPresetsKey)!)).toHaveLength(1)
+})
 
 it('creates a named empty Space and keeps the existing terminal in Default', async () => {
   const api = setup(1, true, 'shell')

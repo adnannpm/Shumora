@@ -22,6 +22,7 @@ import { initialLayout, layoutRects, type Layout, type LayoutAction } from './la
 import { initialSpaces, spacesKey, spacesReducer } from './terminal-spaces'
 import { SpaceSidebar } from './SpaceSidebar'
 import { HarnessIcon } from './HarnessIcon'
+import { LayoutPresets } from './LayoutPresets'
 
 export default function App({ tauriPreview = false }: { tauriPreview?: boolean } = {}) {
   const { t } = useLanguage()
@@ -446,6 +447,11 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
           {split && <><span className="layout-switch-divider" aria-hidden="true" /><button type="button" className="layout-icon-button" aria-label={t("Merge groups")} title={t("Merge groups")} onClick={() => dispatch({ type: 'merge' })}>
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="16" rx="2.5" /><path d="m7 10 2 2-2 2m10-4-2 2 2 2M5 12h4m6 0h4" /></svg>
           </button></>}
+          <span className="layout-switch-divider" aria-hidden="true" />
+          <LayoutPresets tree={layout.tree} hasTabs={spaceSessionCount > 0} busy={busy} onApply={tree => {
+            setZoomAnchor(null)
+            dispatch({ type: 'apply-preset', tree })
+          }} />
         </div>
         </div>}
       </footer>

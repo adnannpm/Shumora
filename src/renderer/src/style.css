@@ -706,6 +706,12 @@ h1 { margin: 0; font-size: 16px; font-weight: 650; letter-spacing: -.3px; }
 .layout-icon-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .layout-icon-button:disabled { opacity: .35; cursor: not-allowed; }
 .layout-switch-divider { width: 1px; height: 16px; margin-inline: 3px; background: color-mix(in srgb, var(--line) 65%, transparent); }
+.layout-presets-body, .layout-presets-list { display: grid; gap: 12px; }
+.layout-presets-list { max-height: min(40vh, 18rem); overflow-y: auto; }
+.layout-preset-row { display: flex; align-items: center; gap: 8px; }
+.layout-preset-row > :first-child { flex: 1; min-width: 0; }
+.layout-preset-row > button { flex-shrink: 0; }
+.layout-preset-name { overflow-wrap: anywhere; }
 .custom-window-chrome { --window-controls-space: 128px; }
 .custom-window-chrome .toolbar { position: relative; padding-inline-end: var(--window-controls-space); }
 /* Keep the native drag hitbox out of the window buttons' screen space. */
