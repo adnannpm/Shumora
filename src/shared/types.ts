@@ -105,6 +105,7 @@ export interface WorkspaceAPI {
   gitCommitModels(): Promise<string[]>
   gitGenerateMessage(id: string, model: string): Promise<string>
   gitBranches(id: string): Promise<GitBranches>
+  gitCreateWorktree(id: string, repository: string, branch: string, base: string | null, destination: string): Promise<string>
   gitSwitch(id: string, branch: string, options: GitSwitchOptions): Promise<{ stashed: boolean }>
   onGitAskPass?(callback: (request: GitAskPassRequest) => void): () => void
   gitAskPassReply?(response: GitAskPassResponse): Promise<void>

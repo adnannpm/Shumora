@@ -432,7 +432,7 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
         <span>{sessions.filter(s => s.status === 'running').length} {t("processes running")}</span>
         {activeSpace && <div className="terminal-secondary-actions">
           <button type="button" className="layout-icon-button" title={activeSession?.cwd || folder} aria-label={t("New terminal in folder…")} disabled={busy} onClick={() => requestSession(layout.focused, undefined, true)}>▱</button>
-          {focusedSession && <GitReviewButton key={focusedSession.id} sessionId={focusedSession.id} sessionName={focusedSession.name} sessions={sessions} visible={page === 'workspace'} />}
+          {focusedSession && <GitReviewButton onOpenWorktree={selectedFolder => createSession({ selectedFolder, reportToModal: true })} key={focusedSession.id} sessionId={focusedSession.id} sessionName={focusedSession.name} sessions={sessions} visible={page === 'workspace'} />}
           <div className="layout-switch" role="group" aria-label={t("Terminal layout")}>
           {split && <button type="button" className="layout-icon-button" title={t(zoomed ? 'Restore panes' : 'Zoom active pane')} aria-label={t(zoomed ? 'Restore panes' : 'Zoom active pane')} onClick={() => setZoomAnchor(zoomed ? null : layout.groups[layout.focused].active)}>
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={zoomed ? 'M3 9h6V3m12 12h-6v6' : 'M9 3H3v6m12 12h6v-6'} /></svg>

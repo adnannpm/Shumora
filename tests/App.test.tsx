@@ -35,6 +35,7 @@ function setup(count = 1, approved = true, defaultAgent: Session['agent'] = 'pi'
     gitCommitModels: vi.fn(),
     gitGenerateMessage: vi.fn(),
     gitBranches: vi.fn(),
+    gitCreateWorktree: vi.fn(),
     gitSwitch: vi.fn(),
     list: vi.fn(async () => sessions),
     creationFolder: vi.fn(async id => sessions.find(s => s.id === id)!.cwd),
