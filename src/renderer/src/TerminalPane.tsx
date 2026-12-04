@@ -68,9 +68,16 @@ export function TerminalPane({ session, visible, focused, zoomed = false, autoFo
       }
       fit.current = resize
       const applyAppearance = () => {
-        const { fontSize, fontFamily, filter } = getTerminalAppearance()
-        element.style.filter = filter
-        if (term.options.fontFamily !== fontFamily) term.options.fontFamily = fontFamily
+        const { fontSize, fontFamily } = getTerminalAppearance()
+        if (term.options.fontFamily !== fontFamily) {
+          const applyFont = () => {
+            if (disposed || getTerminalAppearance().fontFamily !== fontFamily) return
+            term.options.fontFamily = fontFamily
+            resize()
+          }
+          if (document.fonts) void document.fonts.load(`${fontSize}px ${fontFamily}`).then(applyFont, applyFont)
+          else applyFont()
+        }
         if (term.options.fontSize !== fontSize) term.options.fontSize = fontSize
         resize()
       }

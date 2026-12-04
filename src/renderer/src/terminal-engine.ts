@@ -15,9 +15,12 @@ function loadGhostty() {
 }
 
 export async function createTerminalEngine(host: HTMLDivElement, cancelled: () => boolean) {
-  const instance = await loadGhostty()
-  if (cancelled()) return
   const appearance = getTerminalAppearance()
+  const [instance] = await Promise.all([
+    loadGhostty(),
+    document.fonts?.load(`${appearance.fontSize}px ${appearance.fontFamily}`).catch(() => { /* Use monospace fallback. */ })
+  ])
+  if (cancelled()) return
   const term = new Terminal({
     theme: appearance.theme, fontFamily: appearance.fontFamily, fontSize: appearance.fontSize,
     cursorBlink: true, scrollback: SCROLLBACK, ghostty: instance

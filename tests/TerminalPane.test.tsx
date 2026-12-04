@@ -186,20 +186,20 @@ it('requests Ghostty-sized terminal text, preferring JetBrains Mono', async () =
   render(<Provider><TerminalPane session={session} visible focused={false} onFocus={() => {}} /></Provider>)
   await waitFor(() => expect(terminals).toHaveLength(1))
   expect(terminals[0].options.fontSize).toBe(16)
-  expect(terminals[0].options.fontFamily).toMatch(/^"JetBrains Mono"/)
+  expect(terminals[0].options.fontFamily).toMatch(/^"JetBrains Mono Variable"/)
 })
 
 
-it('passes imported appearance to the terminal canvas and its outer background', async () => {
+it('imports the local text size but preserves the required terminal palette and font', async () => {
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
   const session: Session = { id: 'shell', name: 'new CLI', cwd: '/tmp', agent: 'shell', status: 'running', generation: 1 }
   window.workspace = { snapshot: async () => ({ session, output: '', seq: 0 }), onEvent: () => () => {} } as any
   applyLocalTerminalAppearance({ colors: { background: '#f0f0f0', foreground: '#112233' }, fontFamilies: ['DejaVu Sans Mono'], fontSizePoints: 15 })
   try {
     render(<Provider><TerminalPane session={session} visible focused={false} onFocus={() => {}} /></Provider>)
-    await waitFor(() => expect(terminals[0]?.options).toMatchObject({ theme: { background: '#f0f0f0', foreground: '#112233' }, fontSize: 20 }))
-    expect(terminals[0].options.fontFamily).toMatch(/^"DejaVu Sans Mono"/)
-    expect(document.documentElement.style.getPropertyValue('--terminal-background')).toBe('#f0f0f0')
+    await waitFor(() => expect(terminals[0]?.options).toMatchObject({ theme: { background: '#1a1b26', foreground: '#c0caf5' }, fontSize: 20 }))
+    expect(terminals[0].options.fontFamily).toMatch(/^"JetBrains Mono Variable"/)
+    expect(document.documentElement.style.getPropertyValue('--terminal-background')).toBe('#1a1b26')
   } finally {
     applyLocalTerminalAppearance({ colors: {}, fontFamilies: [] })
     document.documentElement.style.removeProperty('--terminal-background')
