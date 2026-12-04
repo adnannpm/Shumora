@@ -24,6 +24,6 @@ it.each(['Library', '9router'])('shows a skeleton rather than loading text while
   expect(screen.queryByText('Loading…')).toBeNull()
   expect(screen.getByRole('heading', { name, level: 1 })).toBeTruthy()
   expect(container.querySelector('[aria-busy="true"] .chakra-skeleton')).toBeTruthy()
-  fireEvent.click(screen.getByRole('button', { name: 'Terminals' }))
+  fireEvent.click(screen.getByRole('button', { name: 'All' }))
   expect(container.querySelector('.page-skeleton')).toBeNull()
 })
