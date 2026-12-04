@@ -515,5 +515,15 @@ export const indonesian: Record<string, string> = {
   'Installed · {version}': 'Terpasang · {version}', '{count} updates available': '{count} pembaruan tersedia', '{count} package updates': '{count} pembaruan paket', '{count} plugin updates': '{count} pembaruan plugin',
   'All checked packages are up to date': 'Semua paket yang diperiksa sudah terbaru', 'All checked plugins are up to date': 'Semua plugin yang diperiksa sudah terbaru', 'All checked packages and plugins are up to date': 'Semua paket dan plugin yang diperiksa sudah terbaru',
   'Online': 'Online', 'Offline': 'Offline', '· Local port 20128': '· Port lokal 20128', '· early MVP': '· MVP awal',
-  'Meeting context is too long. Shorten the agenda or start a new meeting.': 'Konteks rapat terlalu panjang. Persingkat agenda atau mulai rapat baru.'
+  'Meeting context is too long. Shorten the agenda or start a new meeting.': 'Konteks rapat terlalu panjang. Persingkat agenda atau mulai rapat baru.',
+  'Layout presets': 'Preset tata letak',
+  'Applying a preset keeps existing tabs in pane order. Extra groups join the last pane. Extra panes use background tabs when available. Unfilled panes are skipped.': 'Preset mempertahankan urutan tab berdasarkan panel. Grup tambahan digabungkan ke panel terakhir. Panel tambahan diisi dengan tab latar belakang jika tersedia. Panel yang tidak terisi dilewati.',
+  'Preset name': 'Nama preset',
+  'Save current layout': 'Simpan tata letak saat ini',
+  'A preset already uses this name.': 'Nama ini sudah digunakan oleh preset lain.',
+  'Could not save layout presets.': 'Preset tata letak tidak dapat disimpan.',
+  'Open a terminal in this Space to apply a preset.': 'Buka terminal di Ruang ini untuk menerapkan preset.',
+  'Apply': 'Terapkan',
+  'Apply preset {name}': 'Terapkan preset {name}',
+  'Delete preset {name}': 'Hapus preset {name}',
 }
