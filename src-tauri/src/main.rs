@@ -7,6 +7,7 @@ use shumora_tauri::{
     preferences::{AgentStatus, Preferences},
     router::Router,
     sessions::{Agent, Event, Session, Sessions, Snapshot, Status},
+    terminal_appearance::{self, TerminalAppearance},
     tool_cache::{Report as CacheReport, ToolCache},
     workspace_store,
 };
@@ -68,10 +69,16 @@ impl Desktop {
             .map_err(|error| error.to_string())
     }
     fn agent_status(&self) -> Result<AgentStatus, String> {
-        self.preferences()?.status(
-            locate_agent(Agent::Pi).is_some(),
-            locate_agent(Agent::OpenCode).is_some(),
-        )
+        let launchers: Vec<_> = Agent::HARNESSES
+            .into_iter()
+            .filter(|&agent| locate_agent(agent).is_some())
+            .collect();
+        let mut status = self.preferences()?.status(
+            launchers.contains(&Agent::Pi),
+            launchers.contains(&Agent::OpenCode),
+        )?;
+        status.launchers = launchers;
+        Ok(status)
     }
     fn save_tabs(&self) -> Result<(), String> {
         let tabs = self
@@ -331,6 +338,27 @@ async fn git_branches(app: tauri::AppHandle, id: String) -> Result<serde_json::V
         .map_err(|error| error.to_string())?
 }
 #[tauri::command]
+async fn git_create_worktree(
+    app: tauri::AppHandle,
+    id: String,
+    repository: String,
+    branch: String,
+    base: Option<String>,
+    destination: String,
+) -> Result<String, String> {
+    let cwd = app.state::<Desktop>().sessions.cwd(&id)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<Desktop>();
+        let _gate = state
+            .git_writes
+            .lock()
+            .map_err(|_| "Could not lock Git operation")?;
+        git_review::create_worktree(&cwd, &repository, &branch, base.as_deref(), &destination)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+#[tauri::command]
 async fn git_switch(
     app: tauri::AppHandle,
     id: String,
@@ -428,6 +456,31 @@ async fn git_discard(app: tauri::AppHandle, id: String, path: String) -> Result<
     .map_err(|error| error.to_string())?
 }
 #[tauri::command]
+fn local_terminal_appearance(dark: bool) -> TerminalAppearance {
+    let config = env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .or_else(|| {
+            env::var_os("HOME")
+                .map(PathBuf::from)
+                .filter(|path| path.is_absolute())
+                .map(|home| home.join(".config"))
+        });
+    let Some(config) = config else {
+        return TerminalAppearance::default();
+    };
+    let data_dirs =
+        env::var_os("XDG_DATA_DIRS").unwrap_or_else(|| "/usr/local/share:/usr/share".into());
+    let themes: Vec<_> = env::split_paths(&data_dirs)
+        .filter(|path| path.is_absolute())
+        .map(|path| path.join("ghostty/themes"))
+        .chain([PathBuf::from("/snap/ghostty/current/share/ghostty/themes")])
+        .collect();
+    let theme_dirs: Vec<_> = themes.iter().map(PathBuf::as_path).collect();
+    terminal_appearance::load_ghostty(&config.join("ghostty"), &theme_dirs, dark)
+}
+
+#[tauri::command]
 fn workspace_folder() -> PathBuf {
     start_folder()
 }
@@ -490,6 +543,10 @@ fn session_subscribe(state: State<'_, Desktop>, channel: Channel<Event>) {
             }
         }
     });
+}
+#[tauri::command]
+fn session_creation_folder(state: State<'_, Desktop>, id: String) -> Result<PathBuf, String> {
+    state.sessions.creation_folder(&id)
 }
 #[tauri::command]
 fn session_create(
@@ -723,15 +780,18 @@ fn main() {
             git_generate_message,
             git_branches,
             git_switch,
+            git_create_worktree,
             git_push_info,
             git_push,
             git_askpass_reply,
             git_discard,
+            local_terminal_appearance,
             workspace_folder,
             choose_folder,
             session_list,
             import_electron_tabs,
             session_subscribe,
+            session_creation_folder,
             session_create,
             session_snapshot,
             session_input,

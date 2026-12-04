@@ -8,24 +8,38 @@ try {
   await server.listen()
   browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH })
   const page = await browser.newPage()
-  await page.addInitScript(() => {
+  const theme = process.env.SEARCH_SMOKE_THEME === 'light' ? 'light' : 'dark'
+  await page.addInitScript(theme => {
+    localStorage.setItem('shumora.theme', theme)
     const session = { id: 'one', name: 'Search fixture', cwd: '/project', agent: 'shell', status: 'running', generation: 1 }
+    const other = { ...session, id: 'two', name: 'Other fixture' }
+    localStorage.setItem('shumora.terminal-layout', JSON.stringify({
+      groups: [session, other].map(({ id }) => ({ ids: [id], active: id })),
+      focused: 0, orientation: 'right', tree: { orientation: 'right', ratio: 50, first: 0, second: 1 }
+    }))
     const listeners = new Set()
     const lines = Array.from({ length: 5200 }, (_, i) => i === 4900 || i === 5199 ? 'wide 界 \x1b[31mneedle\x1b[0m' : 'record ' + i)
     window.sent = []
     window.append = data => listeners.forEach(fn => fn({ type: 'data', id: session.id, generation: 1, seq: 2, data }))
     window.workspace = {
-      list: async () => [session], folder: async () => session.cwd,
-      snapshot: async () => ({ session, seq: 1, output: lines.join('\r\n') }),
+      list: async () => [session, other], folder: async () => session.cwd,
+      snapshot: async id => ({ session: id === session.id ? session : other, seq: 1,
+        output: id === session.id ? lines.join('\r\n') : 'needle in other pane' }),
       onEvent: fn => { listeners.add(fn); return () => listeners.delete(fn) },
       resize: async () => {}, input: async (_, data) => window.sent.push(data),
       gitStatus: async () => ({ isRepo: false, changes: [] })
     }
-  })
+  }, theme)
   await page.goto(server.resolvedUrls.local[0])
+  await expect(page.locator('html')).toHaveAttribute('data-webtui-theme', theme === 'light' ? 'catppuccin-latte' : 'tokyo-night')
   const dismiss = page.getByRole('button', { name: 'Got it', exact: true })
   if (await dismiss.count()) await dismiss.click()
-  await page.getByRole('button', { name: 'Find output' }).click()
+  const pane = page.getByRole('region', { name: 'Search fixture terminal' })
+  const other = page.getByRole('region', { name: 'Other fixture terminal' })
+  await expect(other).toBeVisible()
+  await page.getByRole('button', { name: 'Zoom active pane' }).click()
+  await expect(other).toBeHidden()
+  await pane.getByRole('button', { name: 'Find output' }).click()
   const search = page.getByRole('search', { name: 'Find in terminal output' })
   const input = search.getByRole('textbox')
   await expect(input).toBeFocused()
@@ -37,6 +51,12 @@ try {
     return pixels.some((value, i) => i % 4 === 3 && value > 0)
   })
   await expect.poll(highlighted).toBe(true)
+  await page.getByRole('button', { name: 'Restore panes' }).click()
+  await expect(other).toBeVisible()
+  await expect(input).toHaveValue('needle')
+  await expect(status).toHaveText('1/2')
+  await expect.poll(highlighted).toBe(true)
+  if (process.env.SEARCH_SMOKE_SCREENSHOT) await pane.screenshot({ path: process.env.SEARCH_SMOKE_SCREENSHOT })
   await input.press('Enter')
   await expect(status).toHaveText('2/2')
   await input.press('Shift+Enter')
@@ -51,7 +71,7 @@ try {
   await search.getByRole('button', { name: 'Previous match' }).click()
   await expect(status).toHaveText('3/3')
   await page.keyboard.press('Escape')
-  const surface = page.locator('.ghostty-surface:visible')
+  const surface = pane.locator('.ghostty-surface')
   await expect(surface).toBeFocused()
   await expect.poll(() => page.evaluate(() => window.sent)).toEqual([])
   await page.keyboard.press('Control+f')
@@ -61,6 +81,16 @@ try {
   await expect(surface).toBeFocused()
   await page.keyboard.type('s')
   await expect.poll(() => page.evaluate(() => window.sent.join(''))).toBe('s')
+  await page.keyboard.press('Control+f')
+  await expect(input).toBeFocused()
+  await pane.getByRole('button', { name: 'Open scrollback as text' }).click()
+  const snapshot = page.getByRole('textbox', { name: 'Scrollback text' })
+  await expect(snapshot).toBeFocused()
+  await expect(snapshot).toHaveValue(/new needle$/)
+  await expect(search).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(surface).toBeFocused()
+  console.log('PASS: zoom and scrollback dialog coexist with search.')
   console.log('PASS: focused pane, long scrollback, highlights, ANSI, navigation, live output, focus and input isolation')
 } finally {
   await browser?.close()

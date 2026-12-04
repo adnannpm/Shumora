@@ -1,0 +1,63 @@
+import { initialLayout, layoutReducer, restoreLayout, type Layout, type LayoutAction } from './layout'
+
+export const spacesKey = 'shumora.terminal-spaces'
+export interface TerminalSpace { id: string; name: string; layout: Layout }
+export interface SpacesState { active: string | null; spaces: TerminalSpace[] }
+export const initialSpaces: SpacesState = { active: null, spaces: [] }
+
+type SpacesAction =
+  | { type: 'restore'; ids: string[]; legacy?: unknown; saved?: unknown }
+  | { type: 'create-space'; id: string; name: string }
+  | { type: 'select-space'; id: string }
+  | { type: 'rename-space'; id: string; name: string }
+  | { type: 'close-space'; id: string }
+  | { type: 'locate'; id: string }
+  | { type: 'layout'; spaceId?: string; action: LayoutAction }
+
+export function spacesReducer(state: SpacesState, action: SpacesAction): SpacesState {
+  switch (action.type) {
+    case 'restore': {
+      const saved = action.saved as Partial<SpacesState> | null | undefined
+      const remaining = new Set(action.ids)
+      const spaces: TerminalSpace[] = []
+      for (const space of Array.isArray(saved?.spaces) ? saved.spaces : []) {
+        if (!space || typeof space.id !== 'string' || !space.id || typeof space.name !== 'string' || !space.name.trim() || spaces.some(s => s.id === space.id)) continue
+        const ids = new Set<string>()
+        if (Array.isArray(space.layout?.groups)) for (const group of space.layout.groups) {
+          if (Array.isArray(group?.ids)) for (const id of group.ids) if (remaining.has(id)) ids.add(id)
+        }
+        ids.forEach(id => remaining.delete(id))
+        spaces.push({ id: space.id, name: space.name.slice(0, 80), layout: restoreLayout(space.layout, [...ids]) })
+      }
+      if (remaining.size) {
+        const fallback = spaces.find(space => space.id === 'default')
+        if (fallback) fallback.layout = restoreLayout(fallback.layout, [...fallback.layout.groups.flatMap(group => group.ids), ...remaining])
+        else spaces.unshift({ id: 'default', name: 'Default', layout: restoreLayout(action.legacy, [...remaining]) })
+      }
+      return { spaces, active: spaces.find(s => s.id === saved?.active)?.id ?? spaces[0]?.id ?? null }
+    }
+    case 'create-space': return { active: action.id, spaces: [...state.spaces, { id: action.id, name: action.name, layout: initialLayout }] }
+    case 'select-space': return state.spaces.some(s => s.id === action.id) ? { ...state, active: action.id } : state
+    case 'rename-space': return { ...state, spaces: state.spaces.map(space => space.id === action.id ? { ...space, name: action.name } : space) }
+    case 'close-space': {
+      const spaces = state.spaces.filter(space => space.id !== action.id || space.layout.groups.some(group => group.ids.length))
+      return { spaces, active: spaces.some(space => space.id === state.active) ? state.active : spaces[0]?.id ?? null }
+    }
+    case 'locate': {
+      const space = state.spaces.find(s => s.layout.groups.some(g => g.ids.includes(action.id)))
+      if (!space) return state
+      return spacesReducer({ ...state, active: space.id }, { type: 'layout', action: { type: 'select', group: space.layout.groups.findIndex(g => g.ids.includes(action.id)), id: action.id } })
+    }
+    case 'layout': {
+      const op = action.action
+      if (op.type === 'remove') return { ...state, spaces: state.spaces.map(s => s.layout.groups.some(g => g.ids.includes(op.id)) ? { ...s, layout: layoutReducer(s.layout, op) } : s) }
+      if (op.type === 'add' && state.spaces.some(space => space.layout.groups.some(group => group.ids.includes(op.id)))) return state
+      const target = action.spaceId ?? state.active
+      if (!target) {
+        if (op.type !== 'add') return state
+        return { active: 'default', spaces: [{ id: 'default', name: 'Default', layout: layoutReducer(initialLayout, op) }] }
+      }
+      return { ...state, spaces: state.spaces.map(s => s.id === target ? { ...s, layout: layoutReducer(s.layout, op) } : s) }
+    }
+  }
+}

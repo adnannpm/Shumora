@@ -10,12 +10,13 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
   })
   useEffect(() => {
     const root = document.documentElement
-    const media = theme === 'auto' ? window.matchMedia('(prefers-color-scheme: dark)') : null
+    const media = theme === 'auto' ? window.matchMedia?.('(prefers-color-scheme: dark)') : null
     let nativeDark: boolean | undefined
     let alive = true, changed = false
     const applyTheme = () => {
       const resolved = theme === 'auto' ? ((nativeDark ?? media?.matches) ? 'dark' : 'light') : theme
       root.classList.toggle('dark', resolved === 'dark'); root.classList.toggle('light', resolved === 'light')
+      root.dataset.webtuiTheme = resolved === 'dark' ? 'tokyo-night' : 'catppuccin-latte'
       root.style.colorScheme = resolved
     }
     applyTheme()

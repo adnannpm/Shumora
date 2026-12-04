@@ -1,3 +1,4 @@
+import { ChevronDown, ChevronUp, X } from 'lucide-react'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import type { PaneTerminal } from './terminal-engine'
@@ -34,7 +35,7 @@ function findMatches(term: PaneTerminal, query: string) {
   return matches
 }
 
-export function PaneOutputSearch({ term, host, close, outputChanged }: { outputChanged: RefObject<(() => void) | undefined>; term: PaneTerminal; host: HTMLDivElement; close: () => void }) {
+export function PaneOutputSearch({ term, host, close, outputChanged, searchField }: { outputChanged: RefObject<(() => void) | undefined>; searchField: RefObject<HTMLInputElement | null>; term: PaneTerminal; host: HTMLDivElement; close: () => void }) {
   const { t } = useLanguage()
   const [query, setQuery] = useState('')
   const [revision, setRevision] = useState(0)
@@ -68,14 +69,22 @@ export function PaneOutputSearch({ term, host, close, outputChanged }: { outputC
       canvas.height = height
       const ctx = canvas.getContext('2d')
       if (!ctx) return
+      ctx.fillStyle = getComputedStyle(canvas).color
       const top = term.getScrollbackLength() - Math.floor(term.getViewportY())
       const cw = width / term.cols, ch = height / term.rows
       for (let i = 0; i < matches.length; i++) {
         const m = matches[i]
         if (m.row >= top + term.rows) break
         if (m.row < top) continue
-        ctx.fillStyle = i === index ? 'rgba(255,150,40,.65)' : 'rgba(255,225,85,.35)'
-        ctx.fillRect(m.start * cw, (m.row - top) * ch, (m.end - m.start) * cw, ch)
+        const x = m.start * cw
+        const y = (m.row - top) * ch
+        const matchWidth = (m.end - m.start) * cw
+        ctx.globalAlpha = 0.22
+        ctx.fillRect(x, y, matchWidth, ch)
+        if (i === index) {
+          ctx.globalAlpha = 1
+          ctx.fillRect(x, y + ch - 2, matchWidth, 2)
+        }
       }
     }
     draw()
@@ -91,12 +100,12 @@ export function PaneOutputSearch({ term, host, close, outputChanged }: { outputC
     if (event.key === 'Escape') { event.preventDefault(); close() }
     if (event.key === 'Enter' && event.target instanceof HTMLInputElement) { event.preventDefault(); move(event.shiftKey ? -1 : 1) }
   }}>
-    <input autoFocus aria-label={t('Find in terminal output')} placeholder={t('Find in terminal output')} value={query}
+    <input ref={searchField} autoFocus aria-label={t('Find in terminal output')} placeholder={t('Find in terminal output')} value={query}
       onChange={event => { setQuery(event.target.value); setPosition(0) }} />
     <span role="status">{query && (matches.length ? `${index + 1}/${matches.length}` : t('No matches'))}</span>
-    <button disabled={!matches.length} aria-label={t('Previous match')} onClick={() => move(-1)}>↑</button>
-    <button disabled={!matches.length} aria-label={t('Next match')} onClick={() => move(1)}>↓</button>
-    <button aria-label={t('Close output search')} onClick={close}>×</button>
+    <button type="button" disabled={!matches.length} aria-label={t('Previous match')} onClick={() => move(-1)}><ChevronUp size={16} aria-hidden="true" /></button>
+    <button type="button" disabled={!matches.length} aria-label={t('Next match')} onClick={() => move(1)}><ChevronDown size={16} aria-hidden="true" /></button>
+    <button type="button" aria-label={t('Close output search')} onClick={close}><X size={16} aria-hidden="true" /></button>
     {createPortal(<canvas aria-hidden="true" ref={overlay} className="pane-output-highlights" />, host)}
   </div>
 }

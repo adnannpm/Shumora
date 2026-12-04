@@ -18,19 +18,35 @@ use uuid::Uuid;
 
 const MAX_SESSIONS: usize = 32;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Agent {
     Shell,
     Pi,
     OpenCode,
+    Claude,
+    Codex,
+    Gemini,
+    Aider,
 }
 impl Agent {
+    pub const HARNESSES: [Self; 6] = [
+        Self::Pi,
+        Self::OpenCode,
+        Self::Claude,
+        Self::Codex,
+        Self::Gemini,
+        Self::Aider,
+    ];
     pub fn executable(self) -> &'static str {
         match self {
             Self::Shell => "shell",
             Self::Pi => "pi",
             Self::OpenCode => "opencode",
+            Self::Claude => "claude",
+            Self::Codex => "codex",
+            Self::Gemini => "gemini",
+            Self::Aider => "aider",
         }
     }
     fn label(self) -> &'static str {
@@ -38,6 +54,10 @@ impl Agent {
             Self::Shell => "new CLI",
             Self::Pi => "Pi",
             Self::OpenCode => "OpenCode",
+            Self::Claude => "Claude Code",
+            Self::Codex => "Codex",
+            Self::Gemini => "Gemini CLI",
+            Self::Aider => "Aider",
         }
     }
 }
@@ -70,6 +90,7 @@ pub struct Snapshot {
     pub session: Session,
     pub output: String,
     pub seq: u64,
+    pub truncated: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -118,7 +139,7 @@ struct Entry {
 struct State {
     entries: Vec<Entry>,
     listeners: Vec<Sender<Event>>,
-    next_names: [u64; 2],
+    next_names: std::collections::HashMap<Agent, u64>,
 }
 impl State {
     fn entry(&mut self, id: &str) -> Result<&mut Entry, String> {
@@ -184,6 +205,28 @@ impl Sessions {
     pub fn cwd(&self, id: &str) -> Result<PathBuf, String> {
         Ok(self.state.lock().unwrap().entry(id)?.session.cwd.clone())
     }
+    pub fn creation_folder(&self, id: &str) -> Result<PathBuf, String> {
+        let mut state = self.state.lock().unwrap();
+        let entry = state.entry(id)?;
+        #[cfg(target_os = "linux")]
+        if let Some(process) = &entry.process {
+            use std::os::unix::fs::MetadataExt;
+
+            let mut child = process.child.lock().unwrap();
+            if let Some(pid) = child.process_id() {
+                let link = PathBuf::from(format!("/proc/{pid}/cwd"));
+                if let Ok(path) = std::fs::read_link(&link)
+                    && let (Ok(live), Ok(named)) = (link.metadata(), path.metadata())
+                    && named.is_dir()
+                    && (live.dev(), live.ino()) == (named.dev(), named.ino())
+                    && matches!(child.try_wait(), Ok(None))
+                {
+                    return Ok(path);
+                }
+            }
+        }
+        Ok(entry.session.cwd.clone())
+    }
     pub fn snapshot(&self, id: &str) -> Result<Snapshot, String> {
         let mut state = self.state.lock().unwrap();
         let entry = state.entry(id)?;
@@ -191,6 +234,7 @@ impl Sessions {
             session: entry.session.clone(),
             output: entry.output.text(),
             seq: entry.seq,
+            truncated: entry.output.is_truncated(),
         })
     }
     pub fn create(&self, cwd: &Path, agent: Agent) -> Result<Session, String> {
@@ -208,7 +252,7 @@ impl Sessions {
             let name = if agent == Agent::Shell {
                 agent.label().into()
             } else {
-                let count = &mut state.next_names[usize::from(agent == Agent::OpenCode)];
+                let count = state.next_names.entry(agent).or_default();
                 *count += 1;
                 format!("{} {}", agent.label(), count)
             };

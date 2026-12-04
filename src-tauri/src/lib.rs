@@ -8,6 +8,7 @@ pub mod preferences;
 #[cfg(feature = "desktop")]
 pub mod router;
 pub mod sessions;
+pub mod terminal_appearance;
 mod terminal_history;
 #[cfg(target_os = "linux")]
 pub mod tool_cache;

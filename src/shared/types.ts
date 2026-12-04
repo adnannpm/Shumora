@@ -1,18 +1,18 @@
-import type { TerminalAgent } from './terminal-agent'
+import type { LaunchHarness } from './terminal-agent'
 
 export type AgentActivity = 'working' | 'waiting' | 'done' | 'error' | 'disconnected'
 export interface Session {
   id: string
   name: string
   cwd: string
-  agent: TerminalAgent | 'shell'
+  agent: LaunchHarness | 'shell'
   status: 'running' | 'exited' | 'error'
   generation: number
   activity?: AgentActivity
   error?: string
   exitCode?: number
 }
-export interface Snapshot { session: Session; output: string; seq: number }
+export interface Snapshot { session: Session; output: string; seq: number; truncated?: boolean }
 export type SessionEvent = { type: 'activity'; id: string; generation: number; activity: AgentActivity } | { type: 'opened'; session: Session } | { type: 'removed'; id: string } | { type: 'state'; session: Session } | { type: 'data'; id: string; generation: number; seq: number; data: string }
 export type GitChangeKind = 'modified' | 'added' | 'deleted' | 'renamed' | 'untracked' | 'conflicted'
 export interface GitLineStats { insertions?: number; deletions?: number; binary: boolean }
@@ -80,7 +80,8 @@ export interface WorkspaceAPI {
   notificationsEnabled?(): Promise<boolean>
   setNotificationsEnabled?(enabled: boolean): Promise<void>
   list(): Promise<Session[]>
-  create(cwd?: string, agent?: TerminalAgent): Promise<Session>
+  creationFolder(id: string): Promise<string>
+  create(cwd?: string, agent?: LaunchHarness): Promise<Session>
   snapshot(id: string): Promise<Snapshot>
   input(id: string, data: string): Promise<void>
   resize(id: string, cols: number, rows: number): Promise<void>
@@ -104,6 +105,7 @@ export interface WorkspaceAPI {
   gitCommitModels(): Promise<string[]>
   gitGenerateMessage(id: string, model: string): Promise<string>
   gitBranches(id: string): Promise<GitBranches>
+  gitCreateWorktree(id: string, repository: string, branch: string, base: string | null, destination: string): Promise<string>
   gitSwitch(id: string, branch: string, options: GitSwitchOptions): Promise<{ stashed: boolean }>
   onGitAskPass?(callback: (request: GitAskPassRequest) => void): () => void
   gitAskPassReply?(response: GitAskPassResponse): Promise<void>
