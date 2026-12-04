@@ -80,6 +80,7 @@ export interface WorkspaceAPI {
   notificationsEnabled?(): Promise<boolean>
   setNotificationsEnabled?(enabled: boolean): Promise<void>
   list(): Promise<Session[]>
+  creationFolder(id: string): Promise<string>
   create(cwd?: string, agent?: LaunchHarness): Promise<Session>
   snapshot(id: string): Promise<Snapshot>
   input(id: string, data: string): Promise<void>
