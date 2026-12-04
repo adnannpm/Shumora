@@ -58,6 +58,7 @@ vi.mock('ghostty-web', () => ({
 }))
 const { TerminalPane } = await import('../src/renderer/src/TerminalPane')
 import { Provider } from '../src/renderer/src/Provider'
+import { applyLocalTerminalAppearance } from '../src/renderer/src/theme'
 afterEach(() => { cleanup(); terminals.length = 0; fitting.run = () => {}; fitting.ghosttyCols = undefined; ghostty.failOpen = false; ghostty.init.mockClear(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
 it('shows an error when WASM fails to load', async () => {
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
@@ -185,9 +186,25 @@ it('requests Ghostty-sized terminal text, preferring JetBrains Mono', async () =
   render(<Provider><TerminalPane session={session} visible focused={false} onFocus={() => {}} /></Provider>)
   await waitFor(() => expect(terminals).toHaveLength(1))
   expect(terminals[0].options.fontSize).toBe(16)
-  expect(terminals[0].options.fontFamily).toMatch(/^"JetBrains Mono"/)
+  expect(terminals[0].options.fontFamily).toMatch(/^"JetBrains Mono Variable"/)
 })
 
+
+it('imports the local text size but preserves the required terminal palette and font', async () => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
+  const session: Session = { id: 'shell', name: 'new CLI', cwd: '/tmp', agent: 'shell', status: 'running', generation: 1 }
+  window.workspace = { snapshot: async () => ({ session, output: '', seq: 0 }), onEvent: () => () => {} } as any
+  applyLocalTerminalAppearance({ colors: { background: '#f0f0f0', foreground: '#112233' }, fontFamilies: ['DejaVu Sans Mono'], fontSizePoints: 15 })
+  try {
+    render(<Provider><TerminalPane session={session} visible focused={false} onFocus={() => {}} /></Provider>)
+    await waitFor(() => expect(terminals[0]?.options).toMatchObject({ theme: { background: '#1a1b26', foreground: '#c0caf5' }, fontSize: 20 }))
+    expect(terminals[0].options.fontFamily).toMatch(/^"JetBrains Mono Variable"/)
+    expect(document.documentElement.style.getPropertyValue('--terminal-background')).toBe('#1a1b26')
+  } finally {
+    applyLocalTerminalAppearance({ colors: {}, fontFamilies: [] })
+    document.documentElement.style.removeProperty('--terminal-background')
+  }
+})
 
 it.each([true, false])('preserves reading position on split resize (at bottom: %s)', async atBottom => {
   let resize = () => {}
@@ -217,4 +234,29 @@ it.each([true, false])('preserves reading position on split resize (at bottom: %
   // Focus/observer notifications at unchanged dimensions must not redraw the PTY.
   act(() => resize())
   expect(resizePty).toHaveBeenCalledTimes(1)
+})
+
+it('refits both live panes after a font size change and preserves focus and output', async () => {
+  const { setTerminalPreferences, terminalDefaults } = await import('../src/renderer/src/theme')
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(600)
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(350)
+  const resize = vi.fn(async () => {})
+  const session: Session = { id: 'one', name: 'Shell', cwd: '/', agent: 'shell', status: 'running', generation: 1 }
+  window.workspace = { resize, snapshot: async (id: string) => ({ session: { ...session, id }, output: `history ${id}`, seq: 1 }), onEvent: () => () => {} } as any
+  render(<Provider><button>Settings</button>{['one', 'two'].map(id =>
+    <TerminalPane key={id} session={{ ...session, id }} visible focused={false} onFocus={() => {}} />
+  )}</Provider>)
+  await waitFor(() => expect(terminals.map(term => term.output)).toEqual([['history one'], ['history two']]))
+  const button = screen.getByRole('button', { name: 'Settings' })
+  button.focus()
+  try {
+    fitting.ghosttyCols = 41
+    act(() => setTerminalPreferences({ ...terminalDefaults, size: 24 }))
+    for (const id of ['one', 'two']) expect(resize).toHaveBeenCalledWith(id, 41, 24)
+    expect(terminals.map(term => [term.options.fontSize, term.disposed, term.output])).toEqual([
+      [24, false, ['history one']], [24, false, ['history two']]
+    ])
+    expect(document.activeElement).toBe(button)
+  } finally { act(() => setTerminalPreferences(terminalDefaults)) }
 })

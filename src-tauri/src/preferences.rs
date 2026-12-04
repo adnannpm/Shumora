@@ -11,6 +11,7 @@ pub struct AgentStatus {
     pub active: Agent,
     pub can_change: bool,
     pub installed: Installed,
+    pub launchers: Vec<Agent>,
 }
 
 #[derive(Debug, Serialize)]
@@ -47,6 +48,7 @@ impl Preferences {
             active,
             can_change: true,
             installed: Installed { pi, opencode },
+            launchers: Vec::new(),
         })
     }
 
@@ -56,9 +58,9 @@ impl Preferences {
             return Ok(status);
         }
         if !match agent {
-            Agent::Shell => false,
             Agent::Pi => pi,
             Agent::OpenCode => opencode,
+            _ => false,
         } {
             return Err("The selected agent is not installed".into());
         }

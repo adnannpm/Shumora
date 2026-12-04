@@ -33,7 +33,7 @@ it('resizes by keyboard, clamps the width, and remembers it across collapse and 
 function renderInteractiveSidebar(initiallyCollapsed = false) {
   function InteractiveSidebar() {
     const [collapsed, setCollapsed] = React.useState(initiallyCollapsed)
-    return <Sidebar page="workspace" onPage={() => {}} routerInstalled={false} collapsed={collapsed} onCollapsedChange={setCollapsed} />
+    return <Sidebar page="workspace" onPage={() => {}} routerInstalled={false} collapsed={collapsed} onCollapsedChange={setCollapsed} search={<button>Search terminals</button>} />
   }
   render(<Provider><InteractiveSidebar /></Provider>)
   return screen.getByRole('separator', { name: 'Resize sidebar' })
@@ -54,18 +54,23 @@ function startDrag(handle: HTMLElement, clientX: number) {
 it('switches the nav to icons and back before releasing the same drag', () => {
   localStorage.setItem('shumora.sidebar-width', '250')
   const handle = renderInteractiveSidebar()
-  const terminals = screen.getByRole('button', { name: 'Terminals' })
-  const label = screen.getByText('Terminals')
+  const library = screen.getByRole('button', { name: 'Library' })
+  const label = screen.getByText('Library')
   const pointer = startDrag(handle, 250)
   pointer('pointermove', 185)
   expect(handle.getAttribute('aria-valuenow')).toBe('185')
   pointer('pointermove', 100)
   expect(label.getAttribute('aria-hidden')).toBe('true')
-  expect(terminals.getAttribute('title')).toBe('Terminals')
+  expect(library.getAttribute('title')).toBe('Library')
+  expect(screen.queryByRole('button', { name: 'All' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Search terminals' })).toBeNull()
+  expect(handle.closest('aside')?.querySelector('header img')).toBeNull()
   expect(screen.getByRole('separator', { name: 'Resize sidebar' })).toBe(handle)
   pointer('pointermove', 210)
   expect(label.getAttribute('aria-hidden')).toBe('false')
   expect(handle.getAttribute('aria-valuenow')).toBe('210')
+  expect(screen.getByRole('button', { name: 'Search terminals' })).toBeTruthy()
+  expect(handle.closest('aside')?.querySelector('header img')).toBeTruthy()
   pointer('lostpointercapture', 210)
   expect(localStorage.getItem('shumora.sidebar-width')).toBe('210')
 })
@@ -94,25 +99,19 @@ it('collapses and expands from the keyboard without losing splitter focus', () =
   expect(screen.getByRole('button', { name: 'Collapse sidebar' })).toBeTruthy()
 })
 
-it('uses a team icon for Council distinct from the router icon in both sidebar layouts', () => {
-  const props = { page: 'meeting' as const, onPage() {}, collapsed: false, onCollapsedChange() {}, routerInstalled: true }
-  const view = render(<Provider><Sidebar {...props} /></Provider>)
-  for (const collapsed of [false, true]) {
-    view.rerender(<Provider><Sidebar {...props} collapsed={collapsed} /></Provider>)
-    const council = screen.getByRole('button', { name: 'Council' })
-    const icon = council.querySelector('svg')!
-    expect(icon.querySelector('circle')).toBeTruthy()
-    expect(icon.innerHTML).not.toBe(screen.getByRole('button', { name: '9router' }).querySelector('svg')!.innerHTML)
-    expect(icon.getAttribute('aria-hidden')).toBe('true')
-    expect(council.getAttribute('aria-current')).toBe('page')
-  }
+it('shows the agents list immediately, with All as the sole workspace control', () => {
+  render(<Provider><Sidebar page="workspace" onPage={() => {}} collapsed={false} onCollapsedChange={() => {}} routerInstalled agents={<p>Default Space</p>} /></Provider>)
+  expect(screen.getByText('Default Space')).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'All' }).getAttribute('aria-current')).toBe('page')
+  expect(screen.queryByRole('button', { name: /^(Council|Menu|Agents)$/ })).toBeNull()
+  expect(screen.getByRole('button', { name: 'Library' }).nextElementSibling).toBe(screen.getByRole('button', { name: 'Settings' }))
 })
 it.each([false, true])('keeps Settings in the footer and usable when collapsed is %s', collapsed => {
   const onPage = vi.fn()
   render(<Provider><Sidebar page="settings" onPage={onPage} collapsed={collapsed} onCollapsedChange={() => {}} routerInstalled={false} /></Provider>)
   const settings = screen.getByRole('button', { name: 'Settings' })
   expect(settings.closest('footer')).not.toBeNull()
-  expect(screen.getByRole('button', { name: 'Library' }).closest('footer')).toBeNull()
+  expect(screen.getByRole('button', { name: 'Library' }).closest('footer')).toBe(settings.closest('footer'))
   expect(settings.getAttribute('aria-current')).toBe('page')
   expect(settings.getAttribute('title')).toBe(collapsed ? 'Settings' : null)
   fireEvent.click(settings)
@@ -122,7 +121,7 @@ it.each([false, true])('keeps Settings in the footer and usable when collapsed i
 it.each([false, true])('keeps the sidebar toggle in the header when collapsed is %s', collapsed => {
   render(<Provider><Sidebar page="workspace" onPage={() => {}} collapsed={collapsed} onCollapsedChange={() => {}} routerInstalled={false} /></Provider>)
   const toggle = screen.getByRole('button', { name: collapsed ? 'Expand sidebar' : 'Collapse sidebar' })
-  expect(toggle.closest('header')?.querySelector('img')).toBeTruthy()
+  expect(Boolean(toggle.closest('header')?.querySelector('img'))).toBe(!collapsed)
   expect(toggle.getAttribute('aria-expanded')).toBe(String(!collapsed))
   expect(screen.getByRole('button', { name: 'Settings' }).closest('footer')).toBeTruthy()
 })

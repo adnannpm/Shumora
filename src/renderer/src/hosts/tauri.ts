@@ -1,5 +1,6 @@
 import { invoke, Channel } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
+import { applyLocalTerminalAppearance, type LocalTerminalAppearance } from '../theme'
 import type { GitAskPassRequest, SessionEvent, WorkspaceAPI } from '../../../shared/types'
 
 export function createTauriWorkspace(call: typeof invoke) {
@@ -7,6 +8,7 @@ export function createTauriWorkspace(call: typeof invoke) {
   const workspace: WorkspaceAPI = {
     list: () => call('session_list'),
     importElectronTabs: () => call('import_electron_tabs'),
+    creationFolder: id => call('session_creation_folder', { id }),
     create: (cwd, agent) => call('session_create', { cwd, agent }),
     snapshot: id => call('session_snapshot', { id }),
     input: (id, data) => call('session_input', { id, data }),
@@ -37,12 +39,16 @@ export function createTauriWorkspace(call: typeof invoke) {
     },
     gitAskPassReply: response => call('git_askpass_reply', { response }),
     gitBranches: id => call('git_branches', { id }),
+    gitCreateWorktree: (id, repository, branch, base, destination) => call('git_create_worktree', { id, repository, branch, base, destination }),
     gitSwitch: (id, branch, options) => call('git_switch', { id, branch, options })
   }
   return { workspace, dispatch: (event: SessionEvent) => { for (const listener of listeners) listener(event) } }
 }
 
 export async function installTauriHost() {
+  const dark = window.matchMedia('(prefers-color-scheme: dark)').matches
+  await invoke<LocalTerminalAppearance>('local_terminal_appearance', { dark })
+    .then(applyLocalTerminalAppearance).catch(() => { /* Keep the default appearance. */ })
   const { workspace, dispatch } = createTauriWorkspace(invoke)
   const channel = new Channel<SessionEvent>(dispatch)
   await invoke('session_subscribe', { channel })
