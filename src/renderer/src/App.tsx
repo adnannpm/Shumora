@@ -1,5 +1,5 @@
 import { useLanguage } from './Language'
-import { lazy, Suspense, useEffect, useReducer, useRef, useState, type CSSProperties } from 'react'
+import { lazy, Suspense, useEffect, useEffectEvent, useReducer, useRef, useState, type CSSProperties } from 'react'
 import { Button, Dialog, Menu, Portal } from '@chakra-ui/react'
 import { ArrowLeftRight, Columns2, Combine, FolderOpen, Maximize2, Minimize2, Plus, Rows2, X } from 'lucide-react'
 import type { Session } from '../../shared/types'
@@ -22,6 +22,7 @@ import { initialLayout, layoutRects, type Layout, type LayoutAction } from './la
 import { initialSpaces, spacesKey, spacesReducer } from './terminal-spaces'
 import { SpaceSidebar } from './SpaceSidebar'
 import { HarnessIcon } from './HarnessIcon'
+import { getWorkspaceShortcut, loadWorkspaceShortcuts, saveWorkspaceShortcuts, workspaceActions, workspaceShortcutTarget, type WorkspaceShortcuts } from './workspace-shortcuts'
 
 export default function App({ tauriPreview = false }: { tauriPreview?: boolean } = {}) {
   const { t } = useLanguage()
@@ -33,6 +34,11 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
     void window.workspace?.setNotificationsEnabled?.(enabled).catch(() => {})
   }, [])
   const [page, setPage] = useState<Page>('workspace')
+  const [shortcuts, setShortcuts] = useState(loadWorkspaceShortcuts)
+  function changeShortcuts(bindings: WorkspaceShortcuts) {
+    saveWorkspaceShortcuts(bindings)
+    setShortcuts(bindings)
+  }
   const [settingsOpen, setSettingsOpen] = useState(false)
   const settingsReturnFocus = useRef<HTMLElement | null>(null)
   function openSettings() {
@@ -306,6 +312,49 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
     if (layout.groups[layout.focused].ids.length === 1) { requestSession(layout.focused, orientation); return }
     dispatch({ type: 'split', orientation })
   }
+  const onWorkspaceShortcut = useEffectEvent((event: KeyboardEvent) => {
+    if (page !== 'workspace' || settingsOpen || !workspaceLoaded || !activeSpace || tabMenu || launcherGroup !== null || renaming || event.defaultPrevented) return
+    const shortcut = getWorkspaceShortcut(event)
+    const action = shortcut && workspaceActions.find(candidate => shortcuts[candidate] === shortcut)
+    if (!action || !workspaceShortcutTarget(event)) return
+
+    // Capture before Ghostty can forward the key to the PTY.
+    event.preventDefault()
+    event.stopPropagation()
+    if (event.repeat) return
+    const group = layout.focused
+    switch (action) {
+      case 'nextTab':
+      case 'previousTab': {
+        const { ids, active } = layout.groups[group]
+        if (ids.length < 2) return
+        const offset = action === 'nextTab' ? 1 : -1
+        const id = ids[(ids.indexOf(active) + offset + ids.length) % ids.length]
+        dispatch({ type: 'select', group, id })
+        break
+      }
+      case 'nextPane':
+      case 'previousPane': {
+        const count = layout.groups.length
+        if (count < 2) return
+        const offset = action === 'nextPane' ? 1 : -1
+        dispatch({ type: 'focus', group: (group + offset + count) % count })
+        break
+      }
+      case 'newTab':
+        if (!busy) requestSession()
+        break
+      case 'splitRight':
+      case 'splitDown':
+        if (!busy) doSplit(action === 'splitRight' ? 'right' : 'down')
+        break
+    }
+  })
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => onWorkspaceShortcut(event)
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => window.removeEventListener('keydown', onKeyDown, true)
+  }, [])
   const { panes, separators } = layoutRects(zoomed ? layout.focused : layout.tree)
   function position(index: number, row: number): CSSProperties {
     const rect = panes[index] || panes[layout.focused]
@@ -469,7 +518,7 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
         <Dialog.Header className="settings-dialog-header"><Dialog.Title>{t('Settings')}</Dialog.Title>
           <Dialog.CloseTrigger asChild><Button size="xs" variant="ghost" aria-label={t('Close settings')}><X size={14} aria-hidden="true" /></Button></Dialog.CloseTrigger>
         </Dialog.Header>
-        <Settings embedded updatesRequest={updatesRequest} tauriPreview={tauriPreview} />
+        <Settings embedded updatesRequest={updatesRequest} tauriPreview={tauriPreview} workspaceShortcuts={{ bindings: shortcuts, onChange: changeShortcuts }} />
       </Dialog.Content></Dialog.Positioner></Portal>
     </Dialog.Root>
     <SkillSuggestion onFind={() => { setFindSkills(true); setPage('library') }} />

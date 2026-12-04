@@ -554,6 +554,10 @@ button:disabled { opacity: .55; cursor: default; }
 .settings-row > div { flex: 1 1 280px; }
 .settings-row p, .settings-section > p { font-size: 13px; line-height: 1.7; color: var(--muted); }
 .settings-row select { padding: 8px 12px; min-width: 180px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); color: var(--text); font-size: 13px; }
+.workspace-shortcuts { display: grid; gap: 8px; margin-top: 12px; }
+.workspace-shortcuts label { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; font-size: 13px; }
+.workspace-shortcuts input { width: 190px; max-width: 100%; padding: 6px 8px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); color: var(--text); }
+.workspace-shortcuts input[aria-invalid="true"] { border-color: var(--danger); }
 .settings-section .settings-details { margin-top: 8px; }
 .settings-section .settings-details > div:last-child { border-bottom: 0; }
 .settings-section .settings-note { margin-top: 16px; }
