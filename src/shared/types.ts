@@ -5,7 +5,7 @@ export interface Session {
   id: string
   name: string
   cwd: string
-  agent: LaunchHarness | 'shell'
+  agent: LaunchHarness | 'shell' | 'custom'
   status: 'running' | 'exited' | 'error'
   generation: number
   activity?: AgentActivity

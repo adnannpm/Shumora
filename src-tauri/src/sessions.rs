@@ -28,6 +28,7 @@ pub enum Agent {
     Codex,
     Gemini,
     Aider,
+    Custom,
 }
 impl Agent {
     pub const HARNESSES: [Self; 6] = [
@@ -47,6 +48,7 @@ impl Agent {
             Self::Codex => "codex",
             Self::Gemini => "gemini",
             Self::Aider => "aider",
+            Self::Custom => "custom",
         }
     }
     fn label(self) -> &'static str {
@@ -58,6 +60,7 @@ impl Agent {
             Self::Codex => "Codex",
             Self::Gemini => "Gemini CLI",
             Self::Aider => "Aider",
+            Self::Custom => "Custom",
         }
     }
 }
@@ -131,6 +134,7 @@ impl Process {
 }
 struct Entry {
     session: Session,
+    custom_command: Option<CommandBuilder>,
     output: History,
     seq: u64,
     process: Option<Arc<Process>>,
@@ -238,6 +242,22 @@ impl Sessions {
         })
     }
     pub fn create(&self, cwd: &Path, agent: Agent) -> Result<Session, String> {
+        self.create_session(cwd, agent, None)
+    }
+    pub fn create_custom(
+        &self,
+        cwd: &Path,
+        name: String,
+        command: CommandBuilder,
+    ) -> Result<Session, String> {
+        self.create_session(cwd, Agent::Custom, Some((name, command)))
+    }
+    fn create_session(
+        &self,
+        cwd: &Path,
+        agent: Agent,
+        custom: Option<(String, CommandBuilder)>,
+    ) -> Result<Session, String> {
         let _gate = self.lifecycle.lock().unwrap();
         let cwd = cwd.canonicalize().map_err(message)?;
         if !cwd.is_dir() {
@@ -249,12 +269,14 @@ impl Sessions {
             if state.entries.len() >= MAX_SESSIONS {
                 return Err("Maximum of 32 terminal sessions".into());
             }
-            let name = if agent == Agent::Shell {
-                agent.label().into()
-            } else {
-                let count = state.next_names.entry(agent).or_default();
-                *count += 1;
-                format!("{} {}", agent.label(), count)
+            let (name, custom_command) = match custom {
+                Some((name, command)) => (name, Some(command)),
+                None if agent == Agent::Shell => (agent.label().into(), None),
+                None => {
+                    let count = state.next_names.entry(agent).or_default();
+                    *count += 1;
+                    (format!("{} {}", agent.label(), count), None)
+                }
             };
             state.entries.push(Entry {
                 session: Session {
@@ -267,6 +289,7 @@ impl Sessions {
                     error: None,
                     exit_code: None,
                 },
+                custom_command,
                 output: History::new(self.history_limit),
                 seq: 0,
                 process: None,
@@ -297,6 +320,7 @@ impl Sessions {
                         error: None,
                         exit_code: None,
                     },
+                    custom_command: None,
                     output: History::new(self.history_limit),
                     seq: 0,
                     process: None,
@@ -307,16 +331,26 @@ impl Sessions {
         Ok(())
     }
     fn start(&self, id: &str) -> Result<Session, String> {
-        let (agent, cwd) = {
+        let (agent, cwd, custom_command) = {
             let mut state = self.state.lock().unwrap();
             let entry = state.entry(id)?;
-            (entry.session.agent, entry.session.cwd.clone())
+            (
+                entry.session.agent,
+                entry.session.cwd.clone(),
+                entry.custom_command.clone(),
+            )
         };
         let spawned = (|| {
             if !cwd.is_dir() {
                 return Err("Working directory is not a folder".into());
             }
-            let command = (self.launch)(agent, &cwd)?;
+            let command = match custom_command {
+                Some(mut command) => {
+                    command.cwd(&cwd);
+                    command
+                }
+                None => (self.launch)(agent, &cwd)?,
+            };
             let pair = native_pty_system()
                 .openpty(dimensions(100, 30)?)
                 .map_err(message)?;

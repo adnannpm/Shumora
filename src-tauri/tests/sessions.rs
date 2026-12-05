@@ -2,7 +2,8 @@
 
 use portable_pty::CommandBuilder;
 use shumora_tauri::sessions::{Agent, Event, Sessions, Status};
-use std::{path::Path, sync::mpsc::Receiver, time::Duration};
+use std::{fs, os::unix::fs::PermissionsExt, path::Path, sync::mpsc::Receiver, time::Duration};
+use uuid::Uuid;
 
 fn command(source: &'static str) -> impl Fn(Agent, &Path) -> Result<CommandBuilder, String> {
     move |_, cwd| {
@@ -34,6 +35,62 @@ fn names_new_shell_tabs_new_cli() {
         let session = sessions.create(Path::new("/tmp"), Agent::Shell).unwrap();
         assert_eq!(session.name, "new CLI");
     }
+}
+
+#[test]
+fn custom_pty_uses_literal_arguments_and_group_directory_and_restores_as_a_shell() {
+    let cwd = std::env::temp_dir().join(format!("shumora profile {}", Uuid::new_v4()));
+    fs::create_dir(&cwd).unwrap();
+    let local_tool = cwd.join("local tool");
+    fs::write(
+        &local_tool,
+        "#!/bin/sh\nprintf '%s\\n' \"$PWD\" \"count=$#\" \"<$1>\" \"<$2>\"\n",
+    )
+    .unwrap();
+    fs::set_permissions(&local_tool, fs::Permissions::from_mode(0o700)).unwrap();
+    let mut executable = CommandBuilder::new(local_tool);
+    executable.args(["$(literal); *", ""]);
+    let sessions = Sessions::new(command("printf 'restored shell'"), 512_000);
+    let events = sessions.subscribe();
+    let session = sessions
+        .create_custom(&cwd, "Local tool".into(), executable)
+        .unwrap();
+    assert_eq!(session.agent, Agent::Custom);
+    assert_eq!(session.name, "Local tool");
+    finished(&events);
+    let expected = format!(
+        "{}\ncount=2\n<$(literal); *>\n<>\n",
+        cwd.canonicalize().unwrap().display()
+    );
+    assert_eq!(
+        sessions
+            .snapshot(&session.id)
+            .unwrap()
+            .output
+            .replace('\r', ""),
+        expected
+    );
+
+    sessions.restart(&session.id).unwrap();
+    finished(&events);
+    assert_eq!(
+        sessions
+            .snapshot(&session.id)
+            .unwrap()
+            .output
+            .replace('\r', ""),
+        expected
+    );
+
+    let reopened = Sessions::new(command("printf 'restored shell'"), 512_000);
+    let events = reopened.subscribe();
+    let id = session.id.clone();
+    reopened.restore(vec![session.into()]).unwrap();
+    finished(&events);
+    let snapshot = reopened.snapshot(&id).unwrap();
+    assert_eq!(snapshot.output, "restored shell");
+    assert_eq!(snapshot.session.agent, Agent::Shell);
+    fs::remove_dir_all(cwd).unwrap();
 }
 
 #[test]
