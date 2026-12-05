@@ -9,6 +9,7 @@ use shumora_tauri::{
     router::Router,
     sessions::{Agent, Event, Session, Sessions, Snapshot, Status},
     terminal_appearance::{self, TerminalAppearance},
+    themes::{self, ThemeManifest, ThemeRegistry},
     tool_cache::{Report as CacheReport, ToolCache},
     workspace_store,
 };
@@ -40,6 +41,7 @@ struct Desktop {
     imported_tabs: Mutex<bool>,
     router: Router,
     gallery_client: reqwest::Client,
+    theme_client: reqwest::Client,
 }
 impl Desktop {
     fn editable_tabs(&self) -> Result<std::sync::MutexGuard<'_, bool>, String> {
@@ -143,6 +145,14 @@ fn resolve_profile_executable(executable: &str) -> Result<PathBuf, String> {
 fn terminal_environment(command: &mut CommandBuilder) {
     command.env("TERM", "xterm-256color");
     command.env("COLORTERM", "truecolor");
+    #[cfg(unix)]
+    if let Ok(exe) = env::current_exe() {
+        let bin_dir = themes::cli_bin_dir();
+        if themes::ensure_cli_shim(&bin_dir, &exe).is_ok() {
+            let path = themes::prepend_path(env::var_os("PATH").as_deref(), &bin_dir);
+            command.env("PATH", path);
+        }
+    }
 }
 
 fn launch(agent: Agent, cwd: &Path) -> Result<CommandBuilder, String> {
@@ -553,6 +563,28 @@ fn local_terminal_appearance(dark: bool) -> TerminalAppearance {
 }
 
 #[tauri::command]
+async fn theme_catalog(state: State<'_, Desktop>) -> Result<ThemeRegistry, String> {
+    themes::remote::catalog(&state.theme_client, &themes::themes_dir()).await
+}
+#[tauri::command]
+fn theme_list() -> Result<Vec<ThemeManifest>, String> {
+    themes::list_installed(&themes::themes_dir())
+}
+#[tauri::command]
+async fn theme_install(state: State<'_, Desktop>, spec: String) -> Result<ThemeManifest, String> {
+    themes::remote::install(&state.theme_client, &themes::themes_dir(), &spec).await
+}
+#[tauri::command]
+fn theme_import_json(raw: String) -> Result<ThemeManifest, String> {
+    let manifest = themes::parse_theme(&raw)?;
+    themes::save_theme(&themes::themes_dir(), &manifest)
+}
+#[tauri::command]
+fn theme_remove(id: String) -> Result<bool, String> {
+    themes::remove_theme(&themes::themes_dir(), &id)
+}
+
+#[tauri::command]
 fn workspace_folder() -> PathBuf {
     start_folder()
 }
@@ -749,6 +781,52 @@ fn window_close(window: WebviewWindow) -> Result<(), String> {
     window.close().map_err(|e| e.to_string())
 }
 
+fn run_theme_cli(command: themes::CliCommand) -> Result<(), String> {
+    let dir = themes::themes_dir();
+    match command {
+        themes::CliCommand::Help => {
+            println!("{}", themes::cli_help());
+            Ok(())
+        }
+        themes::CliCommand::List => {
+            let installed = themes::list_installed(&dir)?;
+            if installed.is_empty() {
+                println!("No theme extensions installed.");
+            } else {
+                for theme in installed {
+                    let mode = match theme.mode {
+                        themes::ThemeMode::Dark => "dark",
+                        themes::ThemeMode::Light => "light",
+                    };
+                    println!("{}  {} (v{}, {})", theme.id, theme.name, theme.version, mode);
+                }
+            }
+            Ok(())
+        }
+        themes::CliCommand::Remove(id) => {
+            if themes::remove_theme(&dir, &id)? {
+                println!("Removed theme '{id}'.");
+                Ok(())
+            } else {
+                Err(format!("Theme '{id}' is not installed."))
+            }
+        }
+        themes::CliCommand::Install(spec) => {
+            let client = themes::remote::client()?;
+            let theme =
+                tauri::async_runtime::block_on(themes::remote::install(&client, &dir, &spec))?;
+            println!(
+                "Installed theme '{}' ({}) v{} to {}",
+                theme.name,
+                theme.id,
+                theme.version,
+                dir.join(&theme.id).display()
+            );
+            Ok(())
+        }
+    }
+}
+
 fn main() {
     if let Some(socket) = env::var_os(askpass::SOCKET_ENV) {
         let answer = env::var(askpass::TOKEN_ENV)
@@ -760,6 +838,20 @@ fn main() {
             return;
         }
         std::process::exit(1);
+    }
+    match themes::parse_cli_args(env::args().skip(1)) {
+        Ok(Some(command)) => {
+            if let Err(error) = run_theme_cli(command) {
+                eprintln!("Error: {error}");
+                std::process::exit(1);
+            }
+            return;
+        }
+        Err(error) => {
+            eprintln!("Error: {error}");
+            std::process::exit(2);
+        }
+        Ok(None) => {}
     }
     tauri::Builder::default()
         .manage(Desktop {
@@ -774,6 +866,7 @@ fn main() {
             imported_tabs: Mutex::default(),
             router: Router::new().expect("initialize local 9router client"),
             gallery_client: package_remote::client().expect("initialize package client"),
+            theme_client: themes::remote::client().expect("initialize theme client"),
             cache: ToolCache::new(
                 env::var_os("XDG_CACHE_HOME")
                     .map(PathBuf::from)
@@ -889,6 +982,11 @@ fn main() {
             git_askpass_reply,
             git_discard,
             local_terminal_appearance,
+            theme_catalog,
+            theme_list,
+            theme_install,
+            theme_import_json,
+            theme_remove,
             workspace_folder,
             choose_folder,
             session_list,

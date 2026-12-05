@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import { createTauriLauncherProfiles, createTauriWorkspace } from '../src/renderer/src/hosts/tauri'
+import { createTauriLauncherProfiles, createTauriThemes, createTauriWorkspace } from '../src/renderer/src/hosts/tauri'
 import type { SessionEvent } from '../src/shared/types'
 
 it('maps terminal requests and delivers ordered events only to subscribed panes', async () => {
@@ -40,4 +40,21 @@ it('uses separate Tauri commands for profile management and explicit launch', as
   ])
   await profiles.launch('saved', '/project folder')
   expect(invoke).toHaveBeenLastCalledWith('session_launch_profile', { id: 'saved', cwd: '/project folder' })
+})
+
+it('maps theme extension commands to Tauri IPC handlers', async () => {
+  const invoke = vi.fn(async () => undefined)
+  const themes = createTauriThemes(invoke as never)
+  await themes.catalog()
+  await themes.list()
+  await themes.install('cherry-blossom-dark')
+  await themes.importJson('{"schema":"shumora-theme/v1"}')
+  await themes.remove('cherry-blossom-dark')
+  expect(invoke.mock.calls).toEqual([
+    ['theme_catalog'],
+    ['theme_list'],
+    ['theme_install', { spec: 'cherry-blossom-dark' }],
+    ['theme_import_json', { raw: '{"schema":"shumora-theme/v1"}' }],
+    ['theme_remove', { id: 'cherry-blossom-dark' }]
+  ])
 })

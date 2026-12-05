@@ -3,6 +3,17 @@ import { listen } from '@tauri-apps/api/event'
 import { applyLocalTerminalAppearance, type LocalTerminalAppearance } from '../theme'
 import type { GitAskPassRequest, SessionEvent, WorkspaceAPI } from '../../../shared/types'
 import type { LauncherProfilesAPI } from '../../../shared/launcher-profiles'
+import type { ThemeExtensionsAPI } from '../../../shared/themes'
+
+export function createTauriThemes(call: typeof invoke): ThemeExtensionsAPI {
+  return {
+    catalog: () => call('theme_catalog'),
+    list: () => call('theme_list'),
+    install: spec => call('theme_install', { spec }),
+    importJson: raw => call('theme_import_json', { raw }),
+    remove: id => call('theme_remove', { id })
+  }
+}
 
 export function createTauriLauncherProfiles(call: typeof invoke): LauncherProfilesAPI {
   return {
@@ -67,6 +78,7 @@ export async function installTauriHost() {
   workspace.onGitAskPass = callback => { prompts.add(callback); return () => { prompts.delete(callback) } }
   window.workspace = workspace
   window.launcherProfiles = createTauriLauncherProfiles(invoke)
+  window.themes = createTauriThemes(invoke)
   const packageMutationUnavailable = async (): Promise<never> => { throw new Error('In-app package modifications are not available yet.') }
   window.packages = {
     catalog: query => invoke('package_catalog', { query }),
