@@ -10,6 +10,7 @@ pub mod router;
 pub mod sessions;
 pub mod terminal_appearance;
 mod terminal_history;
+pub mod themes;
 #[cfg(target_os = "linux")]
 pub mod tool_cache;
 pub mod workspace_store;
