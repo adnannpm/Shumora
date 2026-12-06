@@ -12,20 +12,22 @@ import { Settings } from '../src/renderer/src/Settings'
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); window.localStorage.clear(); document.documentElement.classList.remove('dark', 'light') })
 it('switches and persists app theme, restores it on remount, and keeps terminal preference separate', () => {
   const view = render(<Provider><Settings /></Provider>)
-  expect(screen.getByRole('radio', { name: 'Light' }).getAttribute('aria-checked')).toBe('true')
-  fireEvent.click(screen.getByRole('radio', { name: 'Dark' }))
+  expect(screen.getByRole('radio', { name: 'Catppuccin' }).getAttribute('aria-checked')).toBe('true')
+  expect(document.documentElement.dataset.webtuiTheme).toBe('catppuccin-latte')
+  fireEvent.click(screen.getByRole('radio', { name: 'Tokyo Night' }))
+  expect(document.documentElement.dataset.webtuiTheme).toBe('tokyo-night')
   expect(document.documentElement.classList.contains('dark')).toBe(true)
   expect(window.localStorage.getItem('shumora.theme')).toBe('dark')
   view.unmount(); render(<Provider><Settings /></Provider>)
-  expect(screen.getByRole('radio', { name: 'Dark' }).getAttribute('aria-checked')).toBe('true')
+  expect(screen.getByRole('radio', { name: 'Tokyo Night' }).getAttribute('aria-checked')).toBe('true')
   fireEvent.click(screen.getByRole('button', { name: 'Workspace' }))
-  expect(screen.getByText('Follow local Ghostty')).toBeTruthy()
+  expect(screen.getByText('Tokyo Night', { selector: 'dd' })).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: 'About & Updates' }))
   expect(screen.getByRole('heading', { name: 'About & Updates' })).toBeTruthy()
 })
 it('shows supported Tauri settings without offering unported notifications or updates', () => {
   render(<Provider><Settings tauriPreview /></Provider>)
-  expect(screen.getByRole('radio', { name: 'Dark' })).toBeTruthy()
+  expect(screen.getByRole('radio', { name: 'Tokyo Night' })).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: 'Workspace' }))
   expect(screen.getByRole('button', { name: 'Check now' })).toBeTruthy()
   expect(screen.queryByRole('checkbox', { name: 'Agent notifications' })).toBeNull()
@@ -95,22 +97,56 @@ it('manual themes ignore OS changes after leaving auto', () => {
   const changeSystemTheme = mockSystemTheme(true)
   render(<Provider><Settings /></Provider>)
   fireEvent.click(screen.getByRole('radio', { name: 'Auto' }))
-  fireEvent.click(screen.getByRole('radio', { name: 'Light' }))
+  fireEvent.click(screen.getByRole('radio', { name: 'Catppuccin' }))
   changeSystemTheme(false)
   changeSystemTheme(true)
   expect(document.documentElement.classList.contains('light')).toBe(true)
-  fireEvent.click(screen.getByRole('radio', { name: 'Dark' }))
+  fireEvent.click(screen.getByRole('radio', { name: 'Tokyo Night' }))
   changeSystemTheme(false)
   expect(document.documentElement.classList.contains('dark')).toBe(true)
   expect(window.localStorage.getItem('shumora.theme')).toBe('dark')
+  fireEvent.click(screen.getByRole('radio', { name: 'Default Terminal' }))
+  changeSystemTheme(false)
+  changeSystemTheme(true)
+  expect(document.documentElement.dataset.webtuiTheme).toBe('default-terminal')
+  expect(document.documentElement.classList.contains('dark')).toBe(true)
+  expect(document.documentElement.classList.contains('light')).toBe(false)
+  expect(document.documentElement.style.colorScheme).toBe('dark')
+  expect(window.localStorage.getItem('shumora.theme')).toBe('default-terminal')
 })
-it('navigates all three theme options with arrow keys and Home/End', () => {
+it('persists and restores the Default Terminal theme with its swatch', () => {
+  const view = render(<Provider><Settings /></Provider>)
+  const terminalRadio = screen.getByRole('radio', { name: 'Default Terminal' })
+  expect(terminalRadio.querySelector('.theme-swatch')?.getAttribute('data-webtui-theme')).toBe('default-terminal')
+  fireEvent.click(terminalRadio)
+  expect(document.documentElement.dataset.webtuiTheme).toBe('default-terminal')
+  expect(document.documentElement.classList.contains('dark')).toBe(true)
+  expect(document.documentElement.style.colorScheme).toBe('dark')
+  expect(window.localStorage.getItem('shumora.theme')).toBe('default-terminal')
+  view.unmount()
+  render(<Provider><Settings /></Provider>)
+  expect(screen.getByRole('radio', { name: 'Default Terminal' }).getAttribute('aria-checked')).toBe('true')
+  expect(document.documentElement.dataset.webtuiTheme).toBe('default-terminal')
+  expect(document.documentElement.classList.contains('dark')).toBe(true)
+})
+it('navigates all four theme options with arrow keys and Home/End', () => {
   mockSystemTheme(false)
   render(<Provider><Settings /></Provider>)
-  const light = screen.getByRole('radio', { name: 'Light' })
-  const dark = screen.getByRole('radio', { name: 'Dark' })
+  const light = screen.getByRole('radio', { name: 'Catppuccin' })
+  const dark = screen.getByRole('radio', { name: 'Tokyo Night' })
+  const terminal = screen.getByRole('radio', { name: 'Default Terminal' })
   const auto = screen.getByRole('radio', { name: 'Auto' })
-  for (const [from, key, to] of [[light, 'ArrowRight', dark], [dark, 'ArrowDown', auto], [auto, 'ArrowRight', light], [light, 'ArrowLeft', auto], [auto, 'ArrowUp', dark], [dark, 'End', auto], [auto, 'Home', light]] as const) {
+  for (const [from, key, to] of [
+    [light, 'ArrowRight', dark],
+    [dark, 'ArrowRight', terminal],
+    [terminal, 'ArrowDown', auto],
+    [auto, 'ArrowRight', light],
+    [light, 'ArrowLeft', auto],
+    [auto, 'ArrowUp', terminal],
+    [terminal, 'ArrowLeft', dark],
+    [dark, 'End', auto],
+    [auto, 'Home', light]
+  ] as const) {
     fireEvent.keyDown(from, { key })
     expect(document.activeElement).toBe(to)
     expect(to.getAttribute('aria-checked')).toBe('true')
@@ -120,18 +156,21 @@ it('navigates all three theme options with arrow keys and Home/End', () => {
 it('falls back to light for invalid stored theme', () => {
   window.localStorage.setItem('shumora.theme', 'unknown')
   render(<Provider><Settings /></Provider>)
-  expect(screen.getByRole('radio', { name: 'Light' }).getAttribute('aria-checked')).toBe('true')
+  expect(screen.getByRole('radio', { name: 'Catppuccin' }).getAttribute('aria-checked')).toBe('true')
 })
 
-it('saves terminal controls independently and resets them to local Ghostty', async () => {
+it('saves terminal typography independently and resets to project defaults', async () => {
   const { readTerminalPreferences, terminalDefaults } = await import('../src/renderer/src/theme')
   render(<Provider><Settings /></Provider>)
   fireEvent.click(screen.getByRole('button', { name: 'Workspace' }))
-  fireEvent.change(screen.getByLabelText('Font family'), { target: { value: 'Menlo' } })
-  fireEvent.change(screen.getByLabelText('Font size'), { target: { value: '24' } })
-  fireEvent.change(screen.getByLabelText('Color palette'), { target: { value: 'Amber' } })
-  expect(readTerminalPreferences()).toEqual({ font: 'Menlo', size: 24, palette: 'Amber' })
-  expect(screen.getByLabelText('Terminal preview').style.fontFamily).toMatch(/Menlo.*monospace/)
+  const font = screen.getByRole('combobox', { name: 'Font family' })
+  fireEvent.click(font)
+  expect(screen.getAllByRole('option').map(option => option.textContent)).toEqual(['JetBrains Mono', 'Geist Mono'])
+  fireEvent.click(screen.getByRole('option', { name: 'Geist Mono' }))
+  fireEvent.click(screen.getByRole('combobox', { name: 'Font size' }))
+  fireEvent.click(screen.getByRole('option', { name: '24 px' }))
+  expect(readTerminalPreferences()).toEqual({ font: 'Geist Mono', size: 24 })
+  expect(screen.getByLabelText('Terminal preview').style.fontFamily).toMatch(/Geist Mono.*monospace/)
   expect(window.localStorage.getItem('shumora.theme')).toBe('light')
   fireEvent.click(screen.getByRole('button', { name: 'Reset terminal appearance' }))
   expect(readTerminalPreferences()).toEqual(terminalDefaults)

@@ -70,9 +70,9 @@ it('opens Pi details from Library without creating an integration menu', async (
   fireEvent.click(screen.getByRole('button', { name: 'Back to plugins' }))
   expect(screen.getByRole('tab', { name: 'Plugins' }).getAttribute('aria-selected')).toBe('true')
 })
-it('shows Packages and Plugins as accessible tabs with separate empty panels', async () => {
+it('shows Packages, Plugins and Themes as accessible tabs with separate empty panels', async () => {
   render(<Provider><Library /></Provider>)
-  expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual(['Packages', 'Plugins'])
+  expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual(['Packages', 'Plugins', 'Themes'])
   expect(screen.queryByRole('tab', { name: 'Add-ons' })).toBeNull()
   expect(screen.getByRole('tab', { name: 'Packages' }).getAttribute('aria-selected')).toBe('true')
   expect(screen.getByRole('tabpanel', { name: 'Packages' }).textContent).toContain('Pi Packages')

@@ -1,0 +1,109 @@
+@layer theme, base, components, utilities;
+
+@import "tailwindcss";
+@import "@webtui/css/base.css";
+@import "@webtui/css/components/separator.css";
+@import "@webtui/theme-catppuccin";
+@import "@fontsource-variable/geist-mono";
+@import "@fontsource-variable/jetbrains-mono";
+
+@font-face {
+  font-family: "Shumora Nerd Symbols";
+  src: url("./assets/nerd-symbols.woff2") format("woff2");
+  font-display: block;
+}
+
+:root {
+  --font-ui: "Geist Mono Variable", monospace;
+  --font-terminal: "JetBrains Mono Variable", "Shumora Nerd Symbols", monospace;
+  --terminal-background: #1a1b26;
+  --font-family: var(--font-ui);
+  --font-size: 14px;
+  --line-height: 1.45;
+  --box-border-color: var(--line);
+  color-scheme: light;
+  font-synthesis: none;
+}
+
+[data-webtui-theme="catppuccin-latte"] {
+  --surface: var(--base);
+  --sidebar: var(--mantle);
+  --canvas: var(--crust);
+  --line: var(--surface1);
+  --muted: var(--subtext0);
+  --accent: var(--blue);
+  --accent-contrast: var(--base);
+  --focus: var(--lavender);
+  --focus-bg: color-mix(in srgb, var(--focus) 14%, var(--surface));
+  --selected: color-mix(in srgb, var(--blue) 12%, var(--base));
+  --selected-text: var(--text);
+  --danger: var(--red);
+  --success: var(--green);
+  --warning: var(--yellow);
+}
+
+[data-webtui-theme="tokyo-night"] {
+  /* Tokyo Night (Night variant): https://github.com/folke/tokyonight.nvim */
+  color-scheme: dark;
+  --background0: #1a1b26;
+  --background1: #16161e;
+  --background2: #24283b;
+  --background3: #414868;
+  --foreground0: #c0caf5;
+  --foreground1: #a9b1d6;
+  --foreground2: #9aa5ce;
+  --surface: var(--background0);
+  --sidebar: var(--background1);
+  --canvas: var(--background2);
+  --line: var(--background3);
+  --text: var(--foreground0);
+  --muted: var(--foreground2);
+  --accent: #7aa2f7;
+  --accent-contrast: var(--background0);
+  --focus: #7dcfff;
+  --focus-bg: color-mix(in srgb, var(--focus) 15%, var(--surface));
+  --selected: #283457;
+  --selected-text: var(--text);
+  --danger: #f7768e;
+  --success: #9ece6a;
+  --warning: #e0af68;
+}
+
+[data-webtui-theme="default-terminal"] {
+  /* Classic monochrome dark terminal palette inspired by WebTUI default dark. */
+  color-scheme: dark;
+  --background0: #000000;
+  --background1: #111111;
+  --background2: #1c1c1c;
+  --background3: #333333;
+  --foreground0: #ffffff;
+  --foreground1: #d4d4d4;
+  --foreground2: #a0a0a0;
+  --surface: var(--background0);
+  --sidebar: var(--background1);
+  --canvas: var(--background2);
+  --line: var(--background3);
+  --text: var(--foreground0);
+  --muted: var(--foreground2);
+  --accent: #e5e5e5;
+  --accent-contrast: var(--background0);
+  --focus: #ffffff;
+  --focus-bg: color-mix(in srgb, var(--focus) 14%, var(--surface));
+  --selected: #262626;
+  --selected-text: var(--text);
+  --danger: #ff6b6b;
+  --success: #69db7c;
+  --warning: #ffd43b;
+}
+
+html, body {
+  background: var(--surface);
+  color: var(--text);
+  font-family: var(--font-ui);
+  word-break: normal;
+}
+
+:where(a, input, textarea, select, [tabindex]):focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
