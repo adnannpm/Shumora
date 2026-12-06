@@ -68,23 +68,41 @@ function applyPreset(state: Layout, tree: SplitTree): Layout {
     tree,
   })
 }
+
+function hasLayoutShape(saved: unknown): saved is Layout {
+  if (!saved || typeof saved !== 'object') return false
+  const value = saved as Layout
+  if (!Array.isArray(value.groups) || !value.groups.length || value.groups.length > 4 || !Number.isInteger(value.focused) || value.focused < 0 || value.focused >= value.groups.length || !['right', 'down'].includes(value.orientation)) return false
+  return readSplitTree(value.tree, value.groups.length) !== undefined &&
+    value.groups.every(group => group && Array.isArray(group.ids) && group.ids.every(id => typeof id === 'string'))
+}
+
+export function isSavedLayout(saved: unknown, ids = new Set<string>()): saved is Layout {
+  if (!hasLayoutShape(saved)) return false
+  return saved.groups.every(({ ids: groupIds, active }) => {
+    if (!groupIds.length) return saved.groups.length === 1 && active === ''
+    if (!groupIds.includes(active)) return false
+    for (const id of groupIds) {
+      if (!id || ids.has(id)) return false
+      ids.add(id)
+    }
+    return true
+  })
+}
+
 export function restoreLayout(saved: unknown, ids: string[]): Layout {
   const fallback = { ...initialLayout, groups: [{ ids, active: ids[0] || '' }] }
-  if (!ids.length || !saved || typeof saved !== 'object') return fallback
-  const value = saved as Layout
-  if (!Array.isArray(value.groups) || !value.groups.length || value.groups.length > 4 || !Number.isInteger(value.focused) || value.focused < 0 || value.focused >= value.groups.length || !['right', 'down'].includes(value.orientation)) return fallback
-  const tree = readSplitTree(value.tree, value.groups.length)
-  if (tree === undefined) return fallback
+  if (!ids.length || !hasLayoutShape(saved)) return fallback
+  const value = saved
   const seen = new Set<string>()
   const groups: TabGroup[] = []
   for (const group of value.groups) {
-    if (!group || !Array.isArray(group.ids) || group.ids.some(id => typeof id !== 'string')) return fallback
     const kept = group.ids.filter(id => { if (!ids.includes(id) || seen.has(id)) return false; seen.add(id); return true })
     groups.push({ ids: kept, active: kept.includes(group.active) ? group.active : kept[0] || '' })
   }
   groups[0].ids.push(...ids.filter(id => !seen.has(id)))
   if (!groups[0].active) groups[0].active = groups[0].ids[0] || ''
-  return collapse({ groups, focused: value.focused, orientation: value.orientation, tree })
+  return collapse({ groups, focused: value.focused, orientation: value.orientation, tree: value.tree })
 }
 function without(group: TabGroup, id: string): TabGroup {
   const ids = group.ids.filter(i => i !== id)

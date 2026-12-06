@@ -1,8 +1,9 @@
 import { useLanguage } from './Language'
+import { useReleaseNotes } from './ReleaseNotes'
 import { lazy, Suspense, useEffect, useEffectEvent, useReducer, useRef, useState, type CSSProperties } from 'react'
 import { Button, Dialog, Menu, Portal, Stack, Text } from '@chakra-ui/react'
 import { ArrowLeftRight, Columns2, Combine, FolderOpen, Maximize2, Minimize2, Plus, Rows2, X } from 'lucide-react'
-import type { Session } from '../../shared/types'
+import type { Session, WorkspaceRecoveryChoice } from '../../shared/types'
 import type { LauncherProfile } from '../../shared/launcher-profiles'
 import { TERMINAL_AGENTS, TERMINAL_AGENT_LABELS, type LaunchHarness, type TerminalAgentState } from '../../shared/terminal-agent'
 import { TerminalPane } from './TerminalPane'
@@ -20,7 +21,7 @@ import { GitAskPassModal } from './GitAskPassModal'
 const RouterDashboard = lazy(() => import('./RouterDashboard').then(module => ({ default: module.RouterDashboard })))
 import type { RouterPlugin } from '../../shared/plugins'
 import { initialLayout, layoutRects, type Layout, type LayoutAction } from './layout'
-import { initialSpaces, spacesKey, spacesReducer } from './terminal-spaces'
+import { initialSpaces, readLegacyWorkspace, spacesKey, spacesReducer } from './terminal-spaces'
 import { SpaceSidebar } from './SpaceSidebar'
 import { HarnessIcon } from './HarnessIcon'
 import { LayoutPresets } from './LayoutPresets'
@@ -29,6 +30,7 @@ import { LauncherProfilesDialog } from './LauncherProfilesDialog'
 
 export default function App({ tauriPreview = false }: { tauriPreview?: boolean } = {}) {
   const { t } = useLanguage()
+  const { workspaceReady } = useReleaseNotes()
   const [sessions, setSessions] = useState<Session[]>([])
   const [unread, setUnread] = useState<string[]>([])
   useEffect(() => {
@@ -69,10 +71,26 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
   const spaceSessionCount = layout.groups.reduce((count, group) => count + group.ids.length, 0)
   const dispatch = (action: LayoutAction) => dispatchSpace({ type: 'layout', action })
   const [workspaceLoaded, setWorkspaceLoaded] = useState(false)
+  const [recovery, setRecovery] = useState<{ savedAt: number | null } | null>(null)
+  const [recovering, setRecovering] = useState(false)
+  const [recoveryError, setRecoveryError] = useState('')
+  const chooseRecovery = useRef<(choice: WorkspaceRecoveryChoice) => void>(() => {})
+  const layoutSave = useRef(Promise.resolve())
+  const sessionMetadata = JSON.stringify(sessions.map(({ id, name, cwd }) => [id, name, cwd]))
   useEffect(() => {
     if (!workspaceLoaded) return
-    try { window.localStorage.setItem(spacesKey, JSON.stringify(spaceState)) } catch { /* Storage may be unavailable. */ }
-  }, [spaceState, workspaceLoaded])
+    const save = window.workspace.saveWorkspaceLayout
+    if (!save) {
+      try { window.localStorage.setItem(spacesKey, JSON.stringify(spaceState)) } catch { /* Storage may be unavailable. */ }
+      return
+    }
+    let cancelled = false
+    // Keep native layout writes in render order and skip updates superseded while waiting.
+    layoutSave.current = layoutSave.current.then(async () => {
+      if (!cancelled) await save(spaceState)
+    }).catch(error => { if (!cancelled) setError(String(error)) })
+    return () => { cancelled = true }
+  }, [spaceState, workspaceLoaded, sessionMetadata])
   const [zoomAnchor, setZoomAnchor] = useState<string | null>(null)
   const zoomed = page === 'workspace' && !settingsOpen && layout.groups.length > 1 && zoomAnchor !== null
     && layout.groups[layout.focused].ids.includes(zoomAnchor)
@@ -247,17 +265,48 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
       } else setSessions(list => list.some(s => s.id === event.session.id) ? list.map(s => s.id === event.session.id ? event.session : s) : [...list, event.session])
     }
     const unsubscribe = window.workspace.onEvent(event => { if (!loaded) pending.push(event); else apply(event) })
-    void Promise.all([window.workspace.list(), window.workspace.folder()]).then(([list, cwd]) => {
-      if (disposed) return
-      function readSaved(key: string): unknown {
-        try { return JSON.parse(window.localStorage.getItem(key) || 'null') } catch { return null }
-      }
+    function finish(list: Session[], cwd: string, legacy: unknown, saved: unknown) {
       for (const session of list) generations.set(session.id, session.generation)
       setSessions(list); setFolder(cwd)
-      dispatchSpace({ type: 'restore', ids: list.map(s => s.id), legacy: readSaved('shumora.terminal-layout'), saved: readSaved(spacesKey) })
-      loaded = true; pending.forEach(apply)
-      setWorkspaceLoaded(true)
-    }).catch(e => { if (!disposed) setError(String(e)) })
+      dispatchSpace({ type: 'restore', ids: list.map(s => s.id), legacy, saved })
+      loaded = true; pending.forEach(apply); pending.length = 0
+      setRecovery(null); setWorkspaceLoaded(true)
+      workspaceReady()
+    }
+    const openWorkspace = window.workspace.openWorkspace
+    let opening = false
+    async function open(choice?: WorkspaceRecoveryChoice) {
+      if (opening) return
+      opening = true
+      try {
+        let legacy: ReturnType<typeof readLegacyWorkspace> = { invalid: false }
+        try { legacy = readLegacyWorkspace(window.localStorage) } catch { /* Storage may be unavailable. */ }
+        if (openWorkspace) {
+          const [result, cwd] = await Promise.all([openWorkspace(legacy.invalid, choice), window.workspace.folder()])
+          if (disposed) return
+          if (result.status === 'recovery') setRecovery({ savedAt: result.savedAt })
+          else finish(result.sessions, cwd, result.useLegacy ? legacy.legacy : undefined, result.useLegacy ? legacy.saved : result.layout)
+        } else {
+          const [list, cwd] = await Promise.all([window.workspace.list(), window.workspace.folder()])
+          if (!disposed) finish(list, cwd, legacy.legacy, legacy.saved)
+        }
+      } catch (error) {
+        if (!disposed) {
+          if (choice) setRecoveryError(String(error))
+          else setError(String(error))
+        }
+      } finally {
+        opening = false
+        if (choice && !disposed) setRecovering(false)
+      }
+    }
+    chooseRecovery.current = choice => {
+      if (opening) return
+      setRecoveryError('')
+      setRecovering(true)
+      void open(choice)
+    }
+    void open()
     return () => { disposed = true; unsubscribe() }
   }, [])
   function selectTerminal(id: string) {
@@ -626,6 +675,26 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
         }}>{t('Move to {name}', { name: space.name })}</button>
       )}
     </div></Portal>}
+    <Dialog.Root role="alertdialog" open={recovery !== null} placement="center" size="sm" closeOnEscape={false} closeOnInteractOutside={false}>
+      <Portal>
+        <Dialog.Backdrop />
+        <Dialog.Positioner>
+          <Dialog.Content>
+            <Dialog.Header><Dialog.Title>{t('Recover workspace')}</Dialog.Title></Dialog.Header>
+            <Dialog.Body>
+              <Dialog.Description>{recovery?.savedAt != null
+                ? t('The saved workspace could not be read. You can restore the latest backup from {date} or use the default layout.', { date: new Date(recovery.savedAt).toLocaleString() })
+                : t('The saved workspace could not be read and no valid backup is available. You can use the default layout.')}</Dialog.Description>
+              {recoveryError && <p role="alert">{t(recoveryError)}</p>}
+            </Dialog.Body>
+            <Dialog.Footer>
+              <Button variant="outline" disabled={recovering} onClick={() => chooseRecovery.current('reset')}>{t('Use default layout')}</Button>
+              {recovery?.savedAt != null && <Button colorPalette="brand" disabled={recovering} onClick={() => chooseRecovery.current('restore')}>{t('Restore latest backup')}</Button>}
+            </Dialog.Footer>
+          </Dialog.Content>
+        </Dialog.Positioner>
+      </Portal>
+    </Dialog.Root>
     <Dialog.Root role="alertdialog" open={closeTarget !== null} placement="center" size="sm" initialFocusEl={() => cancelClose.current} closeOnInteractOutside={false} onOpenChange={({ open }) => { if (!open && !closing.length) setCloseTarget(null) }}>
       <Portal>
         <Dialog.Backdrop />

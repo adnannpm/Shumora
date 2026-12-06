@@ -2,8 +2,10 @@
 //! headless copy of itself. Only this process owns Sessions (and their PTYs).
 use crate::{
     sessions::{Agent, Event, Session, Sessions, Snapshot},
-    workspace_store,
+    themes,
+    workspace_store::{self, LoadedProfile, SavedSession, Workspace},
 };
+use portable_pty::CommandBuilder;
 use rustix::{
     net::{
         AddressFamily, RecvAncillaryBuffer, RecvAncillaryMessage, RecvFlags, SendAncillaryBuffer,
@@ -68,11 +70,13 @@ fn read_frame<T: DeserializeOwned>(stream: &mut UnixStream, limit: usize) -> io:
 #[derive(Serialize, Deserialize)]
 pub enum Request {
     Open,
+    Restore(Vec<SavedSession>),
     List,
     Cwd(String),
     CreationFolder(String),
     Snapshot(String),
     Create(PathBuf, Agent),
+    CreateCustom(PathBuf, String, PathBuf, Vec<String>),
     Input(String, String),
     Resize(String, u16, u16),
     Rename(String, String),
@@ -89,14 +93,29 @@ fn dispatch(sessions: &Sessions, profile: &Path, request: Request) -> Result<Val
             .into_iter()
             .map(Into::into)
             .collect::<Vec<_>>();
-        workspace_store::save(profile, &tabs)
+        match workspace_store::load_profile(profile) {
+            Ok(Some(LoadedProfile::Current(workspace))) => workspace_store::save_profile(
+                profile,
+                &Workspace {
+                    tabs,
+                    layout: workspace.layout,
+                },
+            ),
+            _ => workspace_store::save(profile, &tabs),
+        }
     };
     match request {
         Request::Open => {
             if sessions.list().is_empty() {
-                if let Some(tabs) = workspace_store::load(profile)? {
+                if let Ok(Some(tabs)) = workspace_store::load(profile) {
                     sessions.restore(tabs)?;
                 }
+            }
+            Ok(Value::Null)
+        }
+        Request::Restore(tabs) => {
+            if sessions.list().is_empty() {
+                sessions.restore(tabs)?;
             }
             Ok(Value::Null)
         }
@@ -109,6 +128,28 @@ fn dispatch(sessions: &Sessions, profile: &Path, request: Request) -> Result<Val
         Request::Create(cwd, agent) => {
             let session = sessions.create(&cwd, agent)?;
             save()?;
+            serde_json::to_value(session).map_err(message)
+        }
+        Request::CreateCustom(cwd, name, executable, args) => {
+            let mut command = CommandBuilder::new(executable);
+            command.args(&args);
+            command.env("TERM", "xterm-256color");
+            command.env("COLORTERM", "truecolor");
+            #[cfg(unix)]
+            if let Ok(exe) = std::env::current_exe() {
+                let bin_dir = themes::cli_bin_dir();
+                if themes::ensure_cli_shim(&bin_dir, &exe).is_ok() {
+                    let path = themes::prepend_path(std::env::var_os("PATH").as_deref(), &bin_dir);
+                    command.env("PATH", path);
+                }
+            }
+            let session = sessions.create_custom(&cwd, name, command)?;
+            if let Err(error) = save() {
+                sessions.close(&session.id).map_err(|close_error| {
+                    format!("Could not save the new tab ({error}) or close it ({close_error}).")
+                })?;
+                return Err(error);
+            }
             serde_json::to_value(session).map_err(message)
         }
         Request::Input(id, data) => {

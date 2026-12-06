@@ -12,7 +12,8 @@ use shumora_tauri::{
     terminal_appearance::{self, TerminalAppearance},
     themes::{self, ThemeManifest, ThemeRegistry},
     tool_cache::{Report as CacheReport, ToolCache},
-    workspace_store,
+    workspace_layout::Spaces,
+    workspace_store::{self, LoadedProfile, Workspace},
 };
 use std::{
     env,
@@ -38,21 +39,39 @@ struct Desktop {
     cache: ToolCache,
     git_writes: Mutex<()>,
     askpass: Arc<Broker>,
-    imported_tabs: Mutex<bool>,
+    workspace: Mutex<WorkspaceState>,
     router: Router,
     gallery_client: reqwest::Client,
     theme_client: reqwest::Client,
 }
+#[derive(Default)]
+enum WorkspaceState {
+    #[default]
+    Pending,
+    Open {
+        layout: Option<Spaces>,
+        use_legacy: bool,
+    },
+    Imported,
+}
+
 impl Desktop {
-    fn editable_tabs(&self) -> Result<std::sync::MutexGuard<'_, bool>, String> {
-        let guard = self
-            .imported_tabs
+    fn workspace_state(&self) -> Result<std::sync::MutexGuard<'_, WorkspaceState>, String> {
+        self.workspace
             .lock()
-            .map_err(|_| "Could not lock workspace tabs")?;
-        if *guard {
-            return Err("Reopen Shumora to load the imported tabs before making changes".into());
+            .map_err(|_| "Could not lock workspace".into())
+    }
+    fn editable_tabs(&self) -> Result<std::sync::MutexGuard<'_, WorkspaceState>, String> {
+        let guard = self.workspace_state()?;
+        match &*guard {
+            WorkspaceState::Open { .. } => Ok(guard),
+            WorkspaceState::Pending => {
+                Err("Finish workspace recovery before making changes".into())
+            }
+            WorkspaceState::Imported => {
+                Err("Reopen Shumora to load the imported tabs before making changes".into())
+            }
         }
-        Ok(guard)
     }
     fn preferences(&self) -> Result<std::sync::MutexGuard<'_, Preferences>, String> {
         self.preferences
@@ -81,6 +100,31 @@ impl Desktop {
             .ok_or("Workspace is not ready")?
             .as_ref()
             .map_err(Clone::clone)
+    }
+    fn profile(&self) -> Result<&Path, String> {
+        Ok(self.runtime()?.profile())
+    }
+    fn saved_tabs(&self) -> Result<Vec<workspace_store::SavedSession>, String> {
+        Ok(self.runtime()?.list()?.into_iter().map(Into::into).collect())
+    }
+    fn save_tabs(&self, current: &WorkspaceState) -> Result<(), String> {
+        let WorkspaceState::Open { layout, use_legacy } = current else {
+            return Err("Workspace is not open".into());
+        };
+        let path = self.profile()?;
+        let tabs = self.saved_tabs()?;
+        if *use_legacy {
+            return workspace_store::save(path, &tabs);
+        }
+        // The renderer sends the new layout after it applies a tab change. Keep durable tab
+        // metadata in the meantime; startup reconciles the layout with the current tab IDs.
+        workspace_store::save_profile(
+            path,
+            &Workspace {
+                tabs,
+                layout: layout.clone(),
+            },
+        )
     }
 }
 
@@ -607,13 +651,118 @@ async fn import_electron_tabs(app: tauri::AppHandle) -> Result<Option<usize>, St
         if !state.runtime()?.list()?.is_empty() {
             return Err("Close all Tauri tabs before importing".into());
         }
-        let count = workspace_store::import_legacy(&source, state.runtime()?.profile())?;
-        *imported = true;
+        let count = workspace_store::import_legacy(&source, state.profile()?)?;
+        *imported = WorkspaceState::Imported;
         Ok(Some(count))
     })
     .await
     .map_err(|error| error.to_string())?
 }
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum RecoveryChoice {
+    Restore,
+    Reset,
+}
+
+#[derive(serde::Serialize)]
+#[serde(
+    tag = "status",
+    rename_all = "lowercase",
+    rename_all_fields = "camelCase"
+)]
+enum WorkspaceOpen {
+    Ready {
+        sessions: Vec<Session>,
+        layout: Option<Spaces>,
+        use_legacy: bool,
+    },
+    Recovery {
+        saved_at: Option<u64>,
+    },
+}
+
+#[tauri::command]
+fn workspace_open(
+    state: State<'_, Desktop>,
+    legacy_invalid: bool,
+    choice: Option<RecoveryChoice>,
+) -> Result<WorkspaceOpen, String> {
+    let mut current = state.workspace_state()?;
+    let runtime = state.runtime()?;
+    match &*current {
+        WorkspaceState::Open { layout, use_legacy } => {
+            return Ok(WorkspaceOpen::Ready {
+                sessions: runtime.list()?,
+                layout: layout.clone(),
+                use_legacy: *use_legacy,
+            });
+        }
+        WorkspaceState::Imported => return Err("Reopen Shumora to load the imported tabs".into()),
+        WorkspaceState::Pending => {}
+    }
+    let path = runtime.profile();
+    let (tabs, layout, use_legacy, invalid_profile) = match workspace_store::load_profile(path) {
+        Ok(Some(LoadedProfile::Current(workspace))) => {
+            (workspace.tabs, workspace.layout, false, false)
+        }
+        Ok(Some(LoadedProfile::Legacy(tabs))) => (tabs, None, true, false),
+        Ok(Some(LoadedProfile::InvalidLayout(tabs))) => (tabs, None, false, true),
+        Ok(None) => (Vec::new(), None, true, false),
+        Err(_) => (Vec::new(), None, false, true),
+    };
+    let workspace = Workspace { tabs, layout };
+    let (workspace, use_legacy) = if invalid_profile || (use_legacy && legacy_invalid) {
+        let snapshot = workspace_store::newest_snapshot(path, workspace_store::now_ms());
+        let recovered = match (choice, snapshot) {
+            (Some(RecoveryChoice::Restore), Some(snapshot)) => snapshot.workspace,
+            (Some(RecoveryChoice::Reset), _) => Workspace {
+                layout: None,
+                ..workspace
+            },
+            (_, snapshot) => {
+                return Ok(WorkspaceOpen::Recovery {
+                    saved_at: snapshot.map(|snapshot| snapshot.saved_at),
+                });
+            }
+        };
+        workspace_store::save_profile(path, &recovered)?;
+        (recovered, false)
+    } else {
+        (workspace, use_legacy)
+    };
+    runtime.call::<()>(Request::Restore(workspace.tabs))?;
+    *current = WorkspaceState::Open {
+        layout: workspace.layout.clone(),
+        use_legacy,
+    };
+    Ok(WorkspaceOpen::Ready {
+        sessions: runtime.list()?,
+        layout: workspace.layout,
+        use_legacy,
+    })
+}
+
+#[tauri::command]
+fn workspace_save_layout(state: State<'_, Desktop>, layout: Spaces) -> Result<(), String> {
+    let mut current = state.editable_tabs()?;
+    let path = state.profile()?;
+    let workspace = Workspace {
+        tabs: state.saved_tabs()?,
+        layout: Some(layout),
+    };
+    if !workspace.has_matching_layout() {
+        return Ok(());
+    }
+    workspace_store::save_profile(path, &workspace)?;
+    let snapshot = workspace_store::save_snapshot(path, &workspace, workspace_store::now_ms());
+    *current = WorkspaceState::Open {
+        layout: workspace.layout,
+        use_legacy: false,
+    };
+    snapshot
+}
+
 #[tauri::command]
 fn session_list(state: State<'_, Desktop>) -> Result<Vec<Session>, String> {
     state.runtime()?.list()
@@ -635,11 +784,13 @@ fn session_create(
     if agent == Some(Agent::Custom) {
         return Err("Select a launcher profile to start a custom session.".into());
     }
-    let _gate = state.editable_tabs()?;
-    state.runtime()?.call(Request::Create(
+    let current = state.editable_tabs()?;
+    let session: Session = state.runtime()?.call(Request::Create(
         cwd.unwrap_or_else(start_folder),
         agent.unwrap_or(Agent::Shell),
-    ))
+    ))?;
+    state.save_tabs(&current)?;
+    Ok(session)
 }
 #[tauri::command]
 fn session_launch_profile(
@@ -647,21 +798,17 @@ fn session_launch_profile(
     cwd: Option<PathBuf>,
     id: String,
 ) -> Result<Session, String> {
-    let _gate = state.editable_tabs()?;
-    state.profile()?;
+    let current = state.editable_tabs()?;
     let profile = state.preferences()?.launcher_profile(&id)?;
     let path = resolve_profile_executable(&profile.executable)?;
-    let mut command = CommandBuilder::new(path);
-    command.args(&profile.args);
-    terminal_environment(&mut command);
-    let session =
-        state
-            .sessions
-            .create_custom(&cwd.unwrap_or_else(start_folder), profile.name, command)?;
-    if let Err(error) = state.save_tabs() {
-        state.sessions.close(&session.id).map_err(|close_error| {
-            format!("Could not save the new tab ({error}) or close it ({close_error}).")
-        })?;
+    let session: Session = state.runtime()?.call(Request::CreateCustom(
+        cwd.unwrap_or_else(start_folder),
+        profile.name,
+        path,
+        profile.args,
+    ))?;
+    if let Err(error) = state.save_tabs(&current) {
+        let _ = state.runtime()?.call::<bool>(Request::Close(session.id));
         return Err(error);
     }
     Ok(session)
@@ -689,8 +836,10 @@ fn session_stop(state: State<'_, Desktop>, id: String) -> Result<(), String> {
 }
 #[tauri::command]
 fn session_close(state: State<'_, Desktop>, id: String) -> Result<bool, String> {
-    let _gate = state.editable_tabs()?;
-    state.runtime()?.call(Request::Close(id))
+    let current = state.editable_tabs()?;
+    let closed: bool = state.runtime()?.call(Request::Close(id))?;
+    state.save_tabs(&current)?;
+    Ok(closed)
 }
 #[tauri::command]
 fn session_restart(state: State<'_, Desktop>, id: String) -> Result<Session, String> {
@@ -698,8 +847,10 @@ fn session_restart(state: State<'_, Desktop>, id: String) -> Result<Session, Str
 }
 #[tauri::command]
 fn session_rename(state: State<'_, Desktop>, id: String, name: String) -> Result<Session, String> {
-    let _gate = state.editable_tabs()?;
-    state.runtime()?.call(Request::Rename(id, name))
+    let current = state.editable_tabs()?;
+    let session: Session = state.runtime()?.call(Request::Rename(id, name))?;
+    state.save_tabs(&current)?;
+    Ok(session)
 }
 
 fn clipboard<T>(
@@ -846,7 +997,7 @@ fn main() {
             confirming_close: AtomicBool::new(false),
             git_writes: Mutex::default(),
             askpass: Arc::default(),
-            imported_tabs: Mutex::default(),
+            workspace: Mutex::default(),
             router: Router::new().expect("initialize local 9router client"),
             gallery_client: package_remote::client().expect("initialize package client"),
             theme_client: themes::remote::client().expect("initialize theme client"),
@@ -973,6 +1124,8 @@ fn main() {
             theme_import_json,
             theme_remove,
             workspace_folder,
+            workspace_open,
+            workspace_save_layout,
             choose_folder,
             session_list,
             import_electron_tabs,
