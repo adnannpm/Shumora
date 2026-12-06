@@ -23,6 +23,7 @@ import { initialLayout, layoutRects, type Layout, type LayoutAction } from './la
 import { initialSpaces, spacesKey, spacesReducer } from './terminal-spaces'
 import { SpaceSidebar } from './SpaceSidebar'
 import { HarnessIcon } from './HarnessIcon'
+import { LayoutPresets } from './LayoutPresets'
 import { getWorkspaceShortcut, loadWorkspaceShortcuts, saveWorkspaceShortcuts, workspaceActions, workspaceShortcutTarget, type WorkspaceShortcuts } from './workspace-shortcuts'
 import { LauncherProfilesDialog } from './LauncherProfilesDialog'
 
@@ -562,6 +563,11 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
           {split && <><span className="layout-switch-divider" aria-hidden="true" /><button type="button" className="layout-icon-button" aria-label={t("Merge groups")} title={t("Merge groups")} onClick={() => dispatch({ type: 'merge' })}>
             <Combine size={17} aria-hidden="true" />
           </button></>}
+          <span className="layout-switch-divider" aria-hidden="true" />
+          <LayoutPresets tree={layout.tree} hasTabs={spaceSessionCount > 0} busy={busy} onApply={tree => {
+            setZoomAnchor(null)
+            dispatch({ type: 'apply-preset', tree })
+          }} />
         </div>
         </div>}
       </footer>
