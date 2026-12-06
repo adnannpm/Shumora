@@ -1,6 +1,7 @@
 // Application-owned copy only. Terminal output, user content and remote metadata stay untouched.
 export const indonesian: Record<string, string> = {
   'All': 'Semua',
+  'Start an agent': 'Jalankan agent',
   'Create a Space to get started.': 'Buat Space untuk memulai.',
   'New session options in focused pane': 'Pilihan sesi baru di panel aktif',
   'Auto uses Catppuccin in light mode and Tokyo Night in dark mode.': 'Otomatis memakai Catppuccin di mode terang dan Tokyo Night di mode gelap.',

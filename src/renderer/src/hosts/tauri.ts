@@ -56,16 +56,11 @@ export async function installTauriHost() {
   await listen<GitAskPassRequest>('shumora-askpass', event => { for (const callback of prompts) callback(event.payload) })
   workspace.onGitAskPass = callback => { prompts.add(callback); return () => { prompts.delete(callback) } }
   window.workspace = workspace
-  const packageMutationUnavailable = async (): Promise<never> => { throw new Error('In-app package modifications are not available yet.') }
   window.packages = {
     catalog: query => invoke('package_catalog', { query }),
     detail: name => invoke('package_detail', { name }),
     status: name => invoke('package_status', { name }),
-    updates: packageMutationUnavailable,
-    mutate: packageMutationUnavailable,
-    install: packageMutationUnavailable,
-    operation: async () => ({ status: 'idle', output: '' }),
-    onOperation: () => () => {}
+    updates: async () => { throw new Error('Package update checks are not available yet.') }
   }
   window.terminalAgent = { status: () => invoke('agent_status'), select: agent => invoke('agent_select', { agent }) }
   window.diagnostics = { run: () => invoke('workspace_diagnostics') }

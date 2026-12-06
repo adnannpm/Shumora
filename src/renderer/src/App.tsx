@@ -350,13 +350,16 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
           </Menu.Trigger>
           <Portal>
             <Menu.Positioner>
-              <Menu.Content minW="140px">
-                <Menu.Item value="shell" disabled={busy}><HarnessIcon agent="shell" />CLI</Menu.Item>
-                {(launcherStatus?.launchers ?? TERMINAL_AGENTS).map(agent => (
-                  <Menu.Item key={agent} value={agent} disabled={busy || (!launcherStatus?.launchers && !launcherStatus?.installed[agent as keyof TerminalAgentState['installed']])}>
-                    <HarnessIcon agent={agent} />{TERMINAL_AGENT_LABELS[agent]}
-                  </Menu.Item>
-                ))}
+              <Menu.Content className="launcher-menu">
+                <Menu.Item value="shell" disabled={busy}><HarnessIcon agent="shell" /><span>CLI</span></Menu.Item>
+                <Menu.ItemGroup>
+                  <Menu.ItemGroupLabel>{t('Start an agent')}</Menu.ItemGroupLabel>
+                  {(launcherStatus?.launchers ?? TERMINAL_AGENTS).map(agent => (
+                    <Menu.Item key={agent} value={agent} disabled={busy || (!launcherStatus?.launchers && !launcherStatus?.installed[agent as keyof TerminalAgentState['installed']])}>
+                      <HarnessIcon agent={agent} /><span>{TERMINAL_AGENT_LABELS[agent]}</span>
+                    </Menu.Item>
+                  ))}
+                </Menu.ItemGroup>
               </Menu.Content>
             </Menu.Positioner>
           </Portal>

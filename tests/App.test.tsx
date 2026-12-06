@@ -274,6 +274,10 @@ it('offers CLI and available harnesses and creates in the clicked group folder w
   const code = await screen.findByRole('menuitem', { name: 'OpenCode' })
   await waitFor(() => expect(code.hasAttribute('data-disabled')).toBe(false))
   expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual(['CLI', 'Pi', 'OpenCode'])
+  const agents = screen.getByRole('group', { name: 'Start an agent' })
+  expect(agents.contains(code)).toBe(true)
+  expect(agents.contains(screen.getByRole('menuitem', { name: 'CLI' }))).toBe(false)
+  for (const item of screen.getAllByRole('menuitem')) expect(item.querySelector('[data-harness][aria-hidden="true"]')).toBeTruthy()
   await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('menu')))
 
   await selectMenuItem(code)

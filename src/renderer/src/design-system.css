@@ -76,3 +76,9 @@ html, body {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
+
+/* Portalled panels may receive focus on open. Focus rings belong on the
+   active controls, not on the outer edges of the panel. */
+:is(dialog, [role="dialog"], [role="alertdialog"], [role="menu"]):focus {
+  outline: none;
+}

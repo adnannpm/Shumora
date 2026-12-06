@@ -1,6 +1,7 @@
 // Simplified Chinese UI copy. User content, package metadata and terminal output stay untouched.
 export const chinese: Record<string, string> = {
   'All': '全部',
+  'Start an agent': '启动智能体',
   'Create a Space to get started.': '创建一个空间以开始使用。',
   'New session options in focused pane': '当前窗格的新会话选项',
   'Auto uses Catppuccin in light mode and Tokyo Night in dark mode.': '自动模式在浅色模式下使用 Catppuccin，在深色模式下使用 Tokyo Night。',
