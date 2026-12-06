@@ -12,9 +12,15 @@ vi.mock('../src/renderer/src/TerminalPane', () => ({ TerminalPane: () => null })
 
 beforeEach(() => {
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
-  localStorage.clear()
+  const store = new Map<string, string>()
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => store.get(key) ?? null,
+    setItem: (key: string, value: string) => { store.set(key, String(value)) },
+    removeItem: (key: string) => { store.delete(key) },
+    clear: () => { store.clear() }
+  })
 })
-afterEach(() => { cleanup(); localStorage.clear(); vi.unstubAllGlobals() })
+afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
 const session = { id: 'saved-tab', name: 'Saved tab', cwd: '/tmp', agent: 'shell', status: 'exited', generation: 1 }
 const layout = {

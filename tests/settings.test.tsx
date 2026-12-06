@@ -105,14 +105,48 @@ it('manual themes ignore OS changes after leaving auto', () => {
   changeSystemTheme(false)
   expect(document.documentElement.classList.contains('dark')).toBe(true)
   expect(window.localStorage.getItem('shumora.theme')).toBe('dark')
+  fireEvent.click(screen.getByRole('radio', { name: 'Default Terminal' }))
+  changeSystemTheme(false)
+  changeSystemTheme(true)
+  expect(document.documentElement.dataset.webtuiTheme).toBe('default-terminal')
+  expect(document.documentElement.classList.contains('dark')).toBe(true)
+  expect(document.documentElement.classList.contains('light')).toBe(false)
+  expect(document.documentElement.style.colorScheme).toBe('dark')
+  expect(window.localStorage.getItem('shumora.theme')).toBe('default-terminal')
 })
-it('navigates all three theme options with arrow keys and Home/End', () => {
+it('persists and restores the Default Terminal theme with its swatch', () => {
+  const view = render(<Provider><Settings /></Provider>)
+  const terminalRadio = screen.getByRole('radio', { name: 'Default Terminal' })
+  expect(terminalRadio.querySelector('.theme-swatch')?.getAttribute('data-webtui-theme')).toBe('default-terminal')
+  fireEvent.click(terminalRadio)
+  expect(document.documentElement.dataset.webtuiTheme).toBe('default-terminal')
+  expect(document.documentElement.classList.contains('dark')).toBe(true)
+  expect(document.documentElement.style.colorScheme).toBe('dark')
+  expect(window.localStorage.getItem('shumora.theme')).toBe('default-terminal')
+  view.unmount()
+  render(<Provider><Settings /></Provider>)
+  expect(screen.getByRole('radio', { name: 'Default Terminal' }).getAttribute('aria-checked')).toBe('true')
+  expect(document.documentElement.dataset.webtuiTheme).toBe('default-terminal')
+  expect(document.documentElement.classList.contains('dark')).toBe(true)
+})
+it('navigates all four theme options with arrow keys and Home/End', () => {
   mockSystemTheme(false)
   render(<Provider><Settings /></Provider>)
   const light = screen.getByRole('radio', { name: 'Catppuccin' })
   const dark = screen.getByRole('radio', { name: 'Tokyo Night' })
+  const terminal = screen.getByRole('radio', { name: 'Default Terminal' })
   const auto = screen.getByRole('radio', { name: 'Auto' })
-  for (const [from, key, to] of [[light, 'ArrowRight', dark], [dark, 'ArrowDown', auto], [auto, 'ArrowRight', light], [light, 'ArrowLeft', auto], [auto, 'ArrowUp', dark], [dark, 'End', auto], [auto, 'Home', light]] as const) {
+  for (const [from, key, to] of [
+    [light, 'ArrowRight', dark],
+    [dark, 'ArrowRight', terminal],
+    [terminal, 'ArrowDown', auto],
+    [auto, 'ArrowRight', light],
+    [light, 'ArrowLeft', auto],
+    [auto, 'ArrowUp', terminal],
+    [terminal, 'ArrowLeft', dark],
+    [dark, 'End', auto],
+    [auto, 'Home', light]
+  ] as const) {
     fireEvent.keyDown(from, { key })
     expect(document.activeElement).toBe(to)
     expect(to.getAttribute('aria-checked')).toBe('true')
@@ -129,10 +163,12 @@ it('saves terminal typography independently and resets to project defaults', asy
   const { readTerminalPreferences, terminalDefaults } = await import('../src/renderer/src/theme')
   render(<Provider><Settings /></Provider>)
   fireEvent.click(screen.getByRole('button', { name: 'Workspace' }))
-  const font = screen.getByLabelText('Font family') as HTMLSelectElement
-  expect([...font.options].map(option => option.value)).toEqual(['JetBrains Mono', 'Geist Mono'])
-  fireEvent.change(font, { target: { value: 'Geist Mono' } })
-  fireEvent.change(screen.getByLabelText('Font size'), { target: { value: '24' } })
+  const font = screen.getByRole('combobox', { name: 'Font family' })
+  fireEvent.click(font)
+  expect(screen.getAllByRole('option').map(option => option.textContent)).toEqual(['JetBrains Mono', 'Geist Mono'])
+  fireEvent.click(screen.getByRole('option', { name: 'Geist Mono' }))
+  fireEvent.click(screen.getByRole('combobox', { name: 'Font size' }))
+  fireEvent.click(screen.getByRole('option', { name: '24 px' }))
   expect(readTerminalPreferences()).toEqual({ font: 'Geist Mono', size: 24 })
   expect(screen.getByLabelText('Terminal preview').style.fontFamily).toMatch(/Geist Mono.*monospace/)
   expect(window.localStorage.getItem('shumora.theme')).toBe('light')
