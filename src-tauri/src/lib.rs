@@ -7,6 +7,8 @@ pub mod packages;
 pub mod preferences;
 #[cfg(feature = "desktop")]
 pub mod router;
+#[cfg(target_os = "linux")]
+pub mod runtime;
 pub mod sessions;
 pub mod terminal_appearance;
 mod terminal_history;

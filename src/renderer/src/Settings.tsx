@@ -1,6 +1,7 @@
 import { ToolCacheSettings } from './ToolCacheSettings'
 import { TerminalAppearanceSettings } from './TerminalAppearanceSettings'
 import { AppCheckbox } from './AppCheckbox'
+import { AppSelect } from './AppSelect'
 import { isLanguage, useLanguage } from './Language'
 import { useEffect, useState } from 'react'
 import { Button } from '@chakra-ui/react'
@@ -10,8 +11,19 @@ import { useAppearance } from './Appearance'
 import { Updates } from './Updates'
 import { Diagnostics } from './Diagnostics'
 
-const themes = ['light', 'dark', 'auto'] as const
-const themeLabels = { light: 'Catppuccin', dark: 'Tokyo Night', auto: 'Auto' }
+const themes = ['light', 'dark', 'default-terminal', 'auto'] as const
+const themeLabels = { light: 'Catppuccin', dark: 'Tokyo Night', 'default-terminal': 'Default Terminal', auto: 'Auto' }
+const themeSwatches = {
+  light: ['catppuccin-latte'],
+  dark: ['tokyo-night'],
+  'default-terminal': ['default-terminal'],
+  auto: ['catppuccin-latte', 'tokyo-night']
+} as const
+const languageOptions = [
+  { value: 'en', label: 'English' },
+  { value: 'id', label: 'Bahasa Indonesia' },
+  { value: 'zh', label: '中文（简体）' }
+] as const
 type Section = 'general' | 'workspace' | 'storage' | 'about'
 const sections = { general: 'General', workspace: 'Workspace', storage: 'Storage', about: 'About & Updates' } as const
 export function Settings({ updatesRequest = 0, tauriPreview = false, embedded = false }: { updatesRequest?: number; tauriPreview?: boolean; embedded?: boolean }) {
@@ -52,7 +64,7 @@ export function Settings({ updatesRequest = 0, tauriPreview = false, embedded = 
       <section className="settings-content settings-content-wide">
         {section === 'general' && <>
           <h2>{t("General")}</h2><p>{t("Language and appearance for this device.")}</p>
-          <section className="settings-section"><div className="settings-row"><div><h3 id="language-label">{t('Language')}</h3><p>{t('Choose the language used by Shumora. Terminal output and AI replies are not translated.')}</p></div><select aria-labelledby="language-label" aria-label={t('Language')} value={language} onChange={event => setLanguage(isLanguage(event.target.value) ? event.target.value : 'en')}><option value="en">English</option><option value="id">Bahasa Indonesia</option><option value="zh">中文（简体）</option></select></div></section>
+          <section className="settings-section"><div className="settings-row"><div><h3 id="language-label">{t('Language')}</h3><p>{t('Choose the language used by Shumora. Terminal output and AI replies are not translated.')}</p></div><AppSelect aria-labelledby="language-label" aria-label={t('Language')} value={language} options={languageOptions} onChange={value => setLanguage(isLanguage(value) ? value : 'en')} /></div></section>
           <section className="settings-section"><h3 id="theme-label">{t("Application theme")}</h3>
           <div className="theme-choices" role="radiogroup" aria-labelledby="theme-label">
             {themes.map(value => {
@@ -65,8 +77,8 @@ export function Settings({ updatesRequest = 0, tauriPreview = false, embedded = 
               setTheme(next); (event.currentTarget.parentElement?.querySelector(`[aria-label="${t(themeLabels[next])}"]`) as HTMLButtonElement)?.focus()
             }} className="theme-choice">
               <span className="theme-preview" aria-hidden="true">
-                {(value === 'auto' ? ['light', 'dark'] : [value]).map(mode =>
-                  <span key={mode} className="theme-swatch" data-webtui-theme={mode === 'dark' ? 'tokyo-night' : 'catppuccin-latte'}><span /><span><i /><i /><i /></span></span>
+                {themeSwatches[value].map(swatch =>
+                  <span key={swatch} className="theme-swatch" data-webtui-theme={swatch}><span /><span><i /><i /><i /></span></span>
                 )}
               </span>
               <span className="theme-choice-label">{t(themeLabels[value])}{checked ? <Check size={15} aria-hidden="true" /> : <Circle size={12} aria-hidden="true" />}</span>

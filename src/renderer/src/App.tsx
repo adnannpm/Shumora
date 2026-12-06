@@ -211,15 +211,22 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
     let disposed = false
     let loaded = false
     const pending: import('../../shared/types').SessionEvent[] = []
+    const generations = new Map<string, number>()
     function apply(event: import('../../shared/types').SessionEvent) {
       if (event.type === 'data') return
       if (event.type === 'activity') {
-        setSessions(list => list.map(session => session.id === event.id && session.generation === event.generation ? { ...session, activity: event.activity } : session))
+        if (generations.get(event.id) !== event.generation) return
+        setSessions(list => list.map(session => session.id === event.id && session.generation === event.generation ? { ...session, activity: event.activity ?? undefined } : session))
         const view = visibleState.current
-        if (['done', 'error'].includes(event.activity) && (view.page !== 'workspace' || !view.layout.groups.some((group, index) => group.active === event.id && (!view.zoomed || index === view.layout.focused)))) {
+        if ((event.activity === 'done' || event.activity === 'error') && (view.page !== 'workspace' || !view.layout.groups.some((group, index) => group.active === event.id && (!view.zoomed || index === view.layout.focused)))) {
           setUnread(ids => ids.includes(event.id) ? ids : [...ids, event.id])
         }
         return
+      }
+      if (event.type === 'removed') generations.delete(event.id)
+      else {
+        if ((generations.get(event.session.id) ?? 0) > event.session.generation) return
+        generations.set(event.session.id, event.session.generation)
       }
       if (event.type === 'opened') {
         setSessions(list => list.some(s => s.id === event.session.id) ? list : [...list, event.session])
@@ -238,6 +245,7 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
       function readSaved(key: string): unknown {
         try { return JSON.parse(window.localStorage.getItem(key) || 'null') } catch { return null }
       }
+      for (const session of list) generations.set(session.id, session.generation)
       setSessions(list); setFolder(cwd)
       dispatchSpace({ type: 'restore', ids: list.map(s => s.id), legacy: readSaved('shumora.terminal-layout'), saved: readSaved(spacesKey) })
       loaded = true; pending.forEach(apply)
