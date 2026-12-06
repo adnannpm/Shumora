@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { Session } from '../src/shared/types'
 const ghostty = vi.hoisted(() => ({ init: vi.fn(async () => {}), failOpen: false }))
 const terminals = vi.hoisted(() => [] as MockTerminal[])
@@ -36,6 +36,8 @@ class MockTerminal {
   }
   focus() { this.host?.focus() }
   dispose() { this.disposed = true }
+  onScroll() { return { dispose() {} } }
+  onResize() { return { dispose() {} } }
   onData(callback: (data: string) => void) { this.input = callback; return { dispose() {} } }
   getViewportY() { return this.buffer.active.baseY - this.buffer.active.viewportY }
   getScrollbackLength() { return this.buffer.active.baseY }
@@ -234,6 +236,43 @@ it.each([true, false])('preserves reading position on split resize (at bottom: %
   // Focus/observer notifications at unchanged dimensions must not redraw the PTY.
   act(() => resize())
   expect(resizePty).toHaveBeenCalledTimes(1)
+})
+
+it('finds and navigates pane history, updates on output, and returns keyboard focus', async () => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
+  const session: Session = { id: 'one', name: 'Shell', cwd: '/', agent: 'shell', status: 'running', generation: 1 }
+  const input = vi.fn()
+  let emit!: (event: any) => void
+  window.workspace = { input, snapshot: async () => ({ session, output: '', seq: 0 }),
+    onEvent: (callback: typeof emit) => { emit = callback; return () => {} } } as any
+  const view = render(<Provider><TerminalPane session={session} visible focused onFocus={() => {}} /></Provider>)
+  await waitFor(() => expect(terminals).toHaveLength(1))
+  const term = terminals[0]
+  term.lines = Array.from({ length: 5000 }, (_, i) => i === 50 || i === 4900 ? 'match' : 'line')
+  Object.assign(term.buffer.active, {
+    length: 5000, baseY: 4976, viewportY: 4976,
+    getLine: (row: number) => ({ length: term.lines[row].length,
+      getCell: (col: number) => ({ getChars: () => term.lines[row][col], getWidth: () => 1 }) })
+  })
+  await waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Find output' }).disabled).toBe(false))
+  fireEvent.click(screen.getByRole('button', { name: 'Find output' }))
+  const field = screen.getByRole('textbox', { name: 'Find in terminal output' })
+  expect(document.activeElement).toBe(field)
+  fireEvent.change(field, { target: { value: 'match' } })
+  expect(screen.getByRole('status').textContent).toBe('1/2')
+  expect(term.buffer.active.viewportY).toBe(50)
+  fireEvent.keyDown(field, { key: 'Enter' })
+  expect(term.buffer.active.viewportY).toBe(4900)
+  fireEvent.click(screen.getByRole('button', { name: 'Previous match' }))
+  expect(term.buffer.active.viewportY).toBe(50)
+  fireEvent.change(field, { target: { value: 'live' } })
+  expect(screen.getByRole('status').textContent).toBe('No matches')
+  act(() => emit({ type: 'data', id: 'one', generation: 1, seq: 1, data: 'live' }))
+  await waitFor(() => expect(screen.getByRole('status').textContent).toBe('1/1'))
+  fireEvent.keyDown(field, { key: 'Escape' })
+  expect(screen.queryByRole('search')).toBeNull()
+  expect(document.activeElement).toBe(view.container.querySelector('.ghostty-surface'))
+  expect(input).not.toHaveBeenCalled()
 })
 
 it('refits both live panes after a font size change and preserves focus and output', async () => {
