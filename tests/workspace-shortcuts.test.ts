@@ -1,8 +1,18 @@
 // @vitest-environment jsdom
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { defaultWorkspaceShortcuts, getWorkspaceShortcut, loadWorkspaceShortcuts, saveWorkspaceShortcuts } from '../src/renderer/src/workspace-shortcuts'
 
-afterEach(() => localStorage.clear())
+beforeEach(() => {
+  const store = new Map<string, string>()
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => store.get(key) ?? null,
+    setItem: (key: string, value: string) => { store.set(key, String(value)) },
+    removeItem: (key: string) => { store.delete(key) },
+    clear: () => { store.clear() }
+  })
+})
+
+afterEach(() => vi.unstubAllGlobals())
 
 it('recognizes Shift chords while preserving ordinary terminal input and composition', () => {
   const key = (init: KeyboardEventInit) => getWorkspaceShortcut(new KeyboardEvent('keydown', init))
