@@ -695,7 +695,7 @@ h1 { margin: 0; font-size: 16px; font-weight: 650; letter-spacing: -.3px; }
 .session-tab.sliding { z-index: 2; transition: none; background: var(--selected); }
 .session-tab.sliding > [role=tab] { cursor: grabbing; }
 .session-tab.selected { color: var(--text); background: var(--surface); }
-.terminal-tab-menu { position: fixed; z-index: 1500; min-width: 156px; padding: 5px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--text); box-shadow: 0 4px 12px #0003; }
+.terminal-tab-menu { max-height: calc(100vh - 16px); max-width: calc(100vw - 16px); overflow: auto; overflow-wrap: anywhere; position: fixed; z-index: 1500; min-width: 156px; padding: 5px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--text); box-shadow: 0 4px 12px #0003; }
 .terminal-tab-menu button { display: block; width: 100%; padding: 8px 12px; border: 0; border-radius: 4px; background: transparent; color: inherit; text-align: left; font-size: 13px; cursor: pointer; }
 .terminal-tab-menu button:hover:not(:disabled) { background: var(--selected); color: var(--selected-text); }
 .terminal-tab-menu button:focus-visible { background: var(--selected); color: var(--selected-text); outline: 2px solid var(--focus); outline-offset: -2px; }
