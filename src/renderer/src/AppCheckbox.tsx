@@ -12,7 +12,7 @@ export function AppCheckbox({ checked, disabled, onCheckedChange, children, clas
 }) {
   return <Checkbox.Root className={className} title={title} checked={checked} disabled={disabled} onCheckedChange={details => onCheckedChange(details.checked === true)} size="sm" colorPalette="brand" gap="2" cursor={disabled ? 'not-allowed' : 'pointer'}>
     <Checkbox.HiddenInput aria-label={ariaLabel} />
-    <Checkbox.Control flexShrink="0" borderColor="var(--line)" bg="var(--surface)" _checked={{ bg: 'var(--accent)', borderColor: 'var(--accent)', color: 'white' }} _focusVisible={{ outline: '2px solid var(--accent)', outlineOffset: '2px' }}><Checkbox.Indicator /></Checkbox.Control>
+    <Checkbox.Control flexShrink="0" borderColor="var(--line)" bg="var(--surface)" _checked={{ bg: 'var(--accent)', borderColor: 'var(--accent)', color: 'var(--accent-contrast)' }} _focusVisible={{ outline: '2px solid var(--focus)', outlineOffset: '2px' }}><Checkbox.Indicator /></Checkbox.Control>
     {children && <Checkbox.Label>{children}</Checkbox.Label>}
   </Checkbox.Root>
 }

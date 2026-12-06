@@ -11,6 +11,8 @@ concurrency:
 jobs:
   platform:
     name: Validate (${{ matrix.platform }}, ${{ matrix.arch }})
+    env:
+      CARGO_BUILD_JOBS: 2
     timeout-minutes: 25
     strategy:
       fail-fast: false
@@ -30,11 +32,20 @@ jobs:
           cache: npm
       - uses: dtolnay/rust-toolchain@stable
       - name: Install Linux Tauri development libraries
-        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev libsqlite3-dev libssl-dev xdg-utils
+        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev libsqlite3-dev libssl-dev xdg-utils xvfb xauth xdotool python3-xlib python3-pyatspi at-spi2-core openbox wmctrl
       - run: npm ci
       - run: npm test
       - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
       - run: npm run build
+      - name: Reconnect over the private terminal socket
+        run: cargo test --locked --manifest-path src-tauri/Cargo.toml --features custom-protocol --test runtime_owner
+      - name: Close and reopen the Linux window with an active job
+        env:
+          GDK_BACKEND: x11
+          LIBGL_ALWAYS_SOFTWARE: "1"
+          NO_AT_BRIDGE: "0"
+          WEBKIT_DISABLE_COMPOSITING_MODE: "1"
+        run: xvfb-run -a -s "-screen 0 1440x900x24 -nolisten tcp" dbus-run-session -- /usr/bin/python3 scripts/linux-window-reconnect.py src-tauri/target/debug/shumora-tauri
   # Preserve the required check name while aggregating all release platforms.
   verify:
     needs: [platform]

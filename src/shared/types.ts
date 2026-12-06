@@ -5,15 +5,15 @@ export interface Session {
   id: string
   name: string
   cwd: string
-  agent: LaunchHarness | 'shell'
+  agent: LaunchHarness | 'shell' | 'custom'
   status: 'running' | 'exited' | 'error'
   generation: number
   activity?: AgentActivity
   error?: string
   exitCode?: number
 }
-export interface Snapshot { session: Session; output: string; seq: number }
-export type SessionEvent = { type: 'activity'; id: string; generation: number; activity: AgentActivity } | { type: 'opened'; session: Session } | { type: 'removed'; id: string } | { type: 'state'; session: Session } | { type: 'data'; id: string; generation: number; seq: number; data: string }
+export interface Snapshot { session: Session; output: string; seq: number; truncated?: boolean }
+export type SessionEvent = { type: 'activity'; id: string; generation: number; activity: AgentActivity | null } | { type: 'opened'; session: Session } | { type: 'removed'; id: string } | { type: 'state'; session: Session } | { type: 'data'; id: string; generation: number; seq: number; data: string }
 export type GitChangeKind = 'modified' | 'added' | 'deleted' | 'renamed' | 'untracked' | 'conflicted'
 export interface GitLineStats { insertions?: number; deletions?: number; binary: boolean }
 export interface GitFileChange {
@@ -72,7 +72,14 @@ export interface RouterAuthAPI {
   routerLogout(): Promise<void>
 }
 
+export type WorkspaceRecoveryChoice = 'restore' | 'reset'
+export type WorkspaceOpen =
+  | { status: 'ready'; sessions: Session[]; layout: unknown; useLegacy: boolean }
+  | { status: 'recovery'; savedAt: number | null }
+
 export interface WorkspaceAPI {
+  openWorkspace?(legacyInvalid: boolean, choice?: WorkspaceRecoveryChoice): Promise<WorkspaceOpen>
+  saveWorkspaceLayout?(layout: unknown): Promise<void>
   routerAuth?: RouterAuthAPI
   importElectronTabs?(): Promise<number | null>
   skillStatus?(): Promise<Record<string, number>>

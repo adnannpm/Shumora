@@ -1,7 +1,9 @@
+mod activity;
 use crate::{
     terminal_history::{History, decode},
     workspace_store::SavedSession,
 };
+pub use activity::Activity;
 use portable_pty::{Child, CommandBuilder, MasterPty, PtySize, native_pty_system};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -9,7 +11,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex, Weak,
-        mpsc::{self, Receiver, Sender, SyncSender, TrySendError},
+        mpsc::{self, Receiver, SyncSender, TrySendError},
     },
     thread,
     time::Duration,
@@ -28,6 +30,7 @@ pub enum Agent {
     Codex,
     Gemini,
     Aider,
+    Custom,
 }
 impl Agent {
     pub const HARNESSES: [Self; 6] = [
@@ -47,6 +50,7 @@ impl Agent {
             Self::Codex => "codex",
             Self::Gemini => "gemini",
             Self::Aider => "aider",
+            Self::Custom => "custom",
         }
     }
     fn label(self) -> &'static str {
@@ -58,11 +62,12 @@ impl Agent {
             Self::Codex => "Codex",
             Self::Gemini => "Gemini CLI",
             Self::Aider => "Aider",
+            Self::Custom => "Custom",
         }
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Status {
     Running,
@@ -70,7 +75,7 @@ pub enum Status {
     Error,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Session {
     pub id: String,
@@ -80,23 +85,31 @@ pub struct Session {
     pub status: Status,
     pub generation: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub activity: Option<Activity>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub exit_code: Option<u32>,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Snapshot {
     pub session: Session,
     pub output: String,
     pub seq: u64,
+    pub truncated: bool,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
 pub enum Event {
     State {
         session: Session,
+    },
+    Activity {
+        id: String,
+        generation: u64,
+        activity: Option<Activity>,
     },
     Removed {
         id: String,
@@ -130,6 +143,7 @@ impl Process {
 }
 struct Entry {
     session: Session,
+    custom_command: Option<CommandBuilder>,
     output: History,
     seq: u64,
     process: Option<Arc<Process>>,
@@ -137,7 +151,7 @@ struct Entry {
 #[derive(Default)]
 struct State {
     entries: Vec<Entry>,
-    listeners: Vec<Sender<Event>>,
+    listeners: Vec<SyncSender<Event>>,
     next_names: std::collections::HashMap<Agent, u64>,
 }
 impl State {
@@ -188,9 +202,12 @@ impl Sessions {
         }
     }
     pub fn subscribe(&self) -> Receiver<Event> {
-        let (sender, receiver) = mpsc::channel();
+        let (sender, receiver) = mpsc::sync_channel(64);
         self.state.lock().unwrap().listeners.push(sender);
         receiver
+    }
+    pub(crate) fn disconnect_listeners(&self) {
+        self.state.lock().unwrap().listeners.clear();
     }
     pub fn list(&self) -> Vec<Session> {
         self.state
@@ -233,9 +250,26 @@ impl Sessions {
             session: entry.session.clone(),
             output: entry.output.text(),
             seq: entry.seq,
+            truncated: entry.output.is_truncated(),
         })
     }
     pub fn create(&self, cwd: &Path, agent: Agent) -> Result<Session, String> {
+        self.create_session(cwd, agent, None)
+    }
+    pub fn create_custom(
+        &self,
+        cwd: &Path,
+        name: String,
+        command: CommandBuilder,
+    ) -> Result<Session, String> {
+        self.create_session(cwd, Agent::Custom, Some((name, command)))
+    }
+    fn create_session(
+        &self,
+        cwd: &Path,
+        agent: Agent,
+        custom: Option<(String, CommandBuilder)>,
+    ) -> Result<Session, String> {
         let _gate = self.lifecycle.lock().unwrap();
         let cwd = cwd.canonicalize().map_err(message)?;
         if !cwd.is_dir() {
@@ -247,12 +281,14 @@ impl Sessions {
             if state.entries.len() >= MAX_SESSIONS {
                 return Err("Maximum of 32 terminal sessions".into());
             }
-            let name = if agent == Agent::Shell {
-                agent.label().into()
-            } else {
-                let count = state.next_names.entry(agent).or_default();
-                *count += 1;
-                format!("{} {}", agent.label(), count)
+            let (name, custom_command) = match custom {
+                Some((name, command)) => (name, Some(command)),
+                None if agent == Agent::Shell => (agent.label().into(), None),
+                None => {
+                    let count = state.next_names.entry(agent).or_default();
+                    *count += 1;
+                    (format!("{} {}", agent.label(), count), None)
+                }
             };
             state.entries.push(Entry {
                 session: Session {
@@ -262,9 +298,11 @@ impl Sessions {
                     agent,
                     status: Status::Exited,
                     generation: 0,
+                    activity: None,
                     error: None,
                     exit_code: None,
                 },
+                custom_command,
                 output: History::new(self.history_limit),
                 seq: 0,
                 process: None,
@@ -292,9 +330,11 @@ impl Sessions {
                         agent: Agent::Shell,
                         status: Status::Exited,
                         generation: 0,
+                        activity: None,
                         error: None,
                         exit_code: None,
                     },
+                    custom_command: None,
                     output: History::new(self.history_limit),
                     seq: 0,
                     process: None,
@@ -305,16 +345,26 @@ impl Sessions {
         Ok(())
     }
     fn start(&self, id: &str) -> Result<Session, String> {
-        let (agent, cwd) = {
+        let (agent, cwd, custom_command) = {
             let mut state = self.state.lock().unwrap();
             let entry = state.entry(id)?;
-            (entry.session.agent, entry.session.cwd.clone())
+            (
+                entry.session.agent,
+                entry.session.cwd.clone(),
+                entry.custom_command.clone(),
+            )
         };
         let spawned = (|| {
             if !cwd.is_dir() {
                 return Err("Working directory is not a folder".into());
             }
-            let command = (self.launch)(agent, &cwd)?;
+            let command = match custom_command {
+                Some(mut command) => {
+                    command.cwd(&cwd);
+                    command
+                }
+                None => (self.launch)(agent, &cwd)?,
+            };
             let pair = native_pty_system()
                 .openpty(dimensions(100, 30)?)
                 .map_err(message)?;
@@ -344,6 +394,7 @@ impl Sessions {
         entry.output = History::new(self.history_limit);
         entry.seq = 0;
         entry.session.generation += 1;
+        entry.session.activity = None;
         entry.session.exit_code = None;
         let session = match spawned {
             Ok((reader, process)) => {
@@ -478,6 +529,7 @@ fn pump(
     session: Session,
     mut reader: Box<dyn Read + Send>,
 ) {
+    let mut parser = activity::Parser::default();
     let mut raw = [0; 8192];
     let mut pending = Vec::with_capacity(raw.len() + 3);
     loop {
@@ -486,9 +538,15 @@ fn pump(
             Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
             Err(_) => 0,
         };
-        pending.extend_from_slice(&raw[..count]);
+        let mut reports = Vec::new();
+        let queried = parser.feed(&raw[..count], &mut pending, |activity| {
+            reports.push(activity)
+        });
+        if count == 0 {
+            parser.finish(&mut pending);
+        }
         let data = decode(&mut pending, count == 0);
-        if !data.is_empty() {
+        if !data.is_empty() || !reports.is_empty() || queried {
             let Some(state) = state.upgrade() else {
                 return;
             };
@@ -503,15 +561,35 @@ fn pump(
             {
                 return;
             }
-            entry.output.push(&data);
-            entry.seq += 1;
-            let seq = entry.seq;
-            state.emit(Event::Data {
-                id: session.id.clone(),
-                generation: session.generation,
-                seq,
-                data,
+            if queried {
+                // Fixed capability reply, independent of all producer-provided fields.
+                let _ = process
+                    .input
+                    .try_send("\x1b]7501;?:states=idle,working,blocked,done,error\x1b\\".into());
+            }
+            reports.retain(|activity| {
+                let changed = entry.session.activity != *activity;
+                entry.session.activity = *activity;
+                changed
             });
+            if !data.is_empty() {
+                entry.output.push(&data);
+                entry.seq += 1;
+                let seq = entry.seq;
+                state.emit(Event::Data {
+                    id: session.id.clone(),
+                    generation: session.generation,
+                    seq,
+                    data,
+                });
+            }
+            for activity in reports {
+                state.emit(Event::Activity {
+                    id: session.id.clone(),
+                    generation: session.generation,
+                    activity,
+                });
+            }
         }
         if count == 0 {
             break;
