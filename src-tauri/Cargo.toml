@@ -14,6 +14,7 @@ desktop = ["dep:tauri", "dep:tauri-build", "dep:arboard", "dep:rfd", "dep:reqwes
 custom-protocol = ["desktop", "tauri/custom-protocol"]
 
 [dependencies]
+base64 = "0.21"
 dom_query = "0.30"
 url = "2"
 portable-pty = "0.9.0"
