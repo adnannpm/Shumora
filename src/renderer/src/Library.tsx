@@ -4,6 +4,7 @@ import { Tabs } from '@chakra-ui/react'
 import { Packages } from './Packages'
 import { PackageDetails } from './PackageDetails'
 import { LibraryUpdates } from './LibraryUpdates'
+import { ThemeExtensions } from './ThemeExtensions'
 import { RouterCard, RouterDetails, PiCard } from './RouterPlugin'
 import { RuntimeCard, NodeDetails } from './RuntimePlugins'
 import { managerPluginInfo } from './manager-plugin-info'
@@ -57,6 +58,7 @@ export function Library({ onPluginStatus, initialPlugin = null, initialPackage, 
       <Tabs.List aria-label={t("Library categories")} className="library-tablist">
         <Tabs.Trigger value="package">{t("Packages")}</Tabs.Trigger>
         <Tabs.Trigger value="plugin" disabled={browseOnly}>{t("Plugins")}</Tabs.Trigger>
+        <Tabs.Trigger value="theme">{t("Themes")}</Tabs.Trigger>
         <Tabs.Indicator />
       </Tabs.List>
       <Tabs.Content value="package" className="library-content">
@@ -78,6 +80,9 @@ export function Library({ onPluginStatus, initialPlugin = null, initialPackage, 
           : id === 'pi' ? <PiCard key={id} onOpen={() => setDetails(id)} />
           : <RuntimeCard key={id} kind={id} onOpen={() => setDetails(id)} />)}</div>
         {!visiblePlugins.length && <p role="status">{t('No matching plugins.')}</p>}
+      </Tabs.Content>
+      <Tabs.Content value="theme" className="library-content">
+        <ThemeExtensions />
       </Tabs.Content>
     </Tabs.Root>
   </main>
