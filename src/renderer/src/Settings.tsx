@@ -1,6 +1,7 @@
 import { ToolCacheSettings } from './ToolCacheSettings'
 import { TerminalAppearanceSettings } from './TerminalAppearanceSettings'
 import { AppCheckbox } from './AppCheckbox'
+import { AppSelect } from './AppSelect'
 import { isLanguage, useLanguage } from './Language'
 import { useEffect, useState } from 'react'
 import { Button } from '@chakra-ui/react'
@@ -10,8 +11,19 @@ import { useAppearance } from './Appearance'
 import { Updates } from './Updates'
 import { Diagnostics } from './Diagnostics'
 
-const themes = ['light', 'dark', 'auto'] as const
-const themeLabels = { light: 'Catppuccin', dark: 'Tokyo Night', auto: 'Auto' }
+const themes = ['light', 'dark', 'default-terminal', 'auto'] as const
+const themeLabels = { light: 'Catppuccin', dark: 'Tokyo Night', 'default-terminal': 'Default Terminal', auto: 'Auto' }
+const themeSwatches = {
+  light: ['catppuccin-latte'],
+  dark: ['tokyo-night'],
+  'default-terminal': ['default-terminal'],
+  auto: ['catppuccin-latte', 'tokyo-night']
+} as const
+const languageOptions = [
+  { value: 'en', label: 'English' },
+  { value: 'id', label: 'Bahasa Indonesia' },
+  { value: 'zh', label: '中文（简体）' }
+] as const
 type Section = 'general' | 'workspace' | 'storage' | 'about'
 const sections = { general: 'General', workspace: 'Workspace', storage: 'Storage', about: 'About & Updates' } as const
 export function Settings({ updatesRequest = 0, tauriPreview = false, embedded = false }: { updatesRequest?: number; tauriPreview?: boolean; embedded?: boolean }) {
@@ -42,7 +54,7 @@ export function Settings({ updatesRequest = 0, tauriPreview = false, embedded = 
     } catch { setNotificationError(true) }
   }
   const { show } = useReleaseNotes()
-  const { theme, setTheme } = useAppearance()
+  const { theme, setTheme, installedThemes, activeCustomThemeId, selectCustomTheme } = useAppearance()
   return <div className="settings-page flex min-w-0 flex-1 flex-col">
     {!embedded && <header className="toolbar"><h1>{t("Settings")}</h1></header>}
     <div className="settings-layout">
@@ -52,10 +64,12 @@ export function Settings({ updatesRequest = 0, tauriPreview = false, embedded = 
       <section className="settings-content settings-content-wide">
         {section === 'general' && <>
           <h2>{t("General")}</h2><p>{t("Language and appearance for this device.")}</p>
-          <section className="settings-section"><div className="settings-row"><div><h3 id="language-label">{t('Language')}</h3><p>{t('Choose the language used by Shumora. Terminal output and AI replies are not translated.')}</p></div><select aria-labelledby="language-label" aria-label={t('Language')} value={language} onChange={event => setLanguage(isLanguage(event.target.value) ? event.target.value : 'en')}><option value="en">English</option><option value="id">Bahasa Indonesia</option><option value="zh">中文（简体）</option></select></div></section>
+          <section className="settings-section"><div className="settings-row"><div><h3 id="language-label">{t('Language')}</h3><p>{t('Choose the language used by Shumora. Terminal output and AI replies are not translated.')}</p></div><AppSelect aria-labelledby="language-label" aria-label={t('Language')} value={language} options={languageOptions} onChange={value => setLanguage(isLanguage(value) ? value : 'en')} /></div></section>
           <section className="settings-section"><h3 id="theme-label">{t("Application theme")}</h3>
           <div className="theme-choices" role="radiogroup" aria-labelledby="theme-label">
-            {themes.map(value => <button key={value} role="radio" aria-label={t(themeLabels[value])} aria-checked={theme === value} tabIndex={theme === value ? 0 : -1} onClick={() => setTheme(value)} onKeyDown={event => {
+            {themes.map(value => {
+              const checked = !activeCustomThemeId && theme === value
+              return <button key={value} role="radio" aria-label={t(themeLabels[value])} aria-checked={checked} tabIndex={checked || (!activeCustomThemeId && theme === value) || (activeCustomThemeId && value === 'light') ? 0 : -1} onClick={() => setTheme(value)} onKeyDown={event => {
               if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return
               event.preventDefault()
               const direction = event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 1
@@ -63,14 +77,46 @@ export function Settings({ updatesRequest = 0, tauriPreview = false, embedded = 
               setTheme(next); (event.currentTarget.parentElement?.querySelector(`[aria-label="${t(themeLabels[next])}"]`) as HTMLButtonElement)?.focus()
             }} className="theme-choice">
               <span className="theme-preview" aria-hidden="true">
-                {(value === 'auto' ? ['light', 'dark'] : [value]).map(mode =>
-                  <span key={mode} className="theme-swatch" data-webtui-theme={mode === 'dark' ? 'tokyo-night' : 'catppuccin-latte'}><span /><span><i /><i /><i /></span></span>
+                {themeSwatches[value].map(swatch =>
+                  <span key={swatch} className="theme-swatch" data-webtui-theme={swatch}><span /><span><i /><i /><i /></span></span>
                 )}
               </span>
-              <span className="theme-choice-label">{t(themeLabels[value])}{theme === value ? <Check size={15} aria-hidden="true" /> : <Circle size={12} aria-hidden="true" />}</span>
-            </button>)}
+              <span className="theme-choice-label">{t(themeLabels[value])}{checked ? <Check size={15} aria-hidden="true" /> : <Circle size={12} aria-hidden="true" />}</span>
+            </button>
+            })}
           </div>
-          <p className="settings-note">{t("Auto uses Catppuccin in light mode and Tokyo Night in dark mode.")}</p></section>
+          <p className="settings-note">{t("Auto uses Catppuccin in light mode and Tokyo Night in dark mode.")}</p>
+          {installedThemes.length > 0 && <div className="mt-5">
+            <h4 id="installed-themes-label" className="mb-2 text-xs font-semibold uppercase tracking-wider text-[var(--muted)]">{t('Installed theme extensions')}</h4>
+            <div className="theme-choices" role="radiogroup" aria-labelledby="installed-themes-label">
+              {installedThemes.map(custom => {
+                const checked = activeCustomThemeId === custom.id
+                return <button
+                  key={custom.id}
+                  role="radio"
+                  aria-label={custom.name}
+                  aria-checked={checked}
+                  onClick={() => selectCustomTheme(custom.id)}
+                  className="theme-choice"
+                >
+                  <span className="theme-preview" aria-hidden="true">
+                    <span
+                      className="theme-swatch"
+                      style={{
+                        ['--surface' as string]: custom.colors.surface,
+                        ['--sidebar' as string]: custom.colors.sidebar,
+                        ['--canvas' as string]: custom.colors.canvas,
+                        ['--line' as string]: custom.colors.line,
+                        ['--accent' as string]: custom.colors.accent,
+                        ['--text' as string]: custom.colors.text
+                      }}
+                    ><span /><span><i /><i /><i /></span></span>
+                  </span>
+                  <span className="theme-choice-label">{custom.name}{checked ? <Check size={15} aria-hidden="true" /> : <Circle size={12} aria-hidden="true" />}</span>
+                </button>
+              })}
+            </div>
+          </div>}</section>
         </>}
         {section === 'workspace' && <>
           <h2>{t('Workspace')}</h2><p>{t('Terminal behavior and tools for troubleshooting Pi.')}</p>

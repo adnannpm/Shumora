@@ -14,6 +14,7 @@ desktop = ["dep:tauri", "dep:tauri-build", "dep:arboard", "dep:rfd", "dep:reqwes
 custom-protocol = ["desktop", "tauri/custom-protocol"]
 
 [dependencies]
+base64 = "0.21"
 dom_query = "0.30"
 url = "2"
 portable-pty = "0.9.0"
@@ -28,7 +29,7 @@ arboard = { version = "3.7", default-features = false, optional = true }
 rfd = { version = "0.16", default-features = false, features = ["gtk3"], optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-rustix = { version = "1", features = ["fs"] }
+rustix = { version = "1", features = ["fs", "net", "process", "stdio"] }
 
 [build-dependencies]
 tauri-build = { version = "=2.7.6", optional = true }

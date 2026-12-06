@@ -1,8 +1,9 @@
 import { useLanguage } from './Language'
 import { lazy, Suspense, useEffect, useReducer, useRef, useState, type CSSProperties } from 'react'
-import { Button, Dialog, Menu, Portal } from '@chakra-ui/react'
+import { Button, Dialog, Menu, Portal, Stack, Text } from '@chakra-ui/react'
 import { ArrowLeftRight, Columns2, Combine, FolderOpen, Maximize2, Minimize2, Plus, Rows2, X } from 'lucide-react'
 import type { Session } from '../../shared/types'
+import type { LauncherProfile } from '../../shared/launcher-profiles'
 import { TERMINAL_AGENTS, TERMINAL_AGENT_LABELS, type LaunchHarness, type TerminalAgentState } from '../../shared/terminal-agent'
 import { TerminalPane } from './TerminalPane'
 import { WindowControls } from './WindowControls'
@@ -22,6 +23,7 @@ import { initialLayout, layoutRects, type Layout, type LayoutAction } from './la
 import { initialSpaces, spacesKey, spacesReducer } from './terminal-spaces'
 import { SpaceSidebar } from './SpaceSidebar'
 import { HarnessIcon } from './HarnessIcon'
+import { LauncherProfilesDialog } from './LauncherProfilesDialog'
 
 export default function App({ tauriPreview = false }: { tauriPreview?: boolean } = {}) {
   const { t } = useLanguage()
@@ -86,6 +88,20 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
   const [launcherGroup, setLauncherGroup] = useState<number | null>(null)
   const [launcherPinned, setLauncherPinned] = useState(false)
   const [launcherStatus, setLauncherStatus] = useState<TerminalAgentState | null>(null)
+  const launcherProfiles = window.launcherProfiles
+  const [profiles, setProfiles] = useState<LauncherProfile[]>([])
+  const [manageProfiles, setManageProfiles] = useState(false)
+  const profileManagerLauncher = useRef<{ group: number; pinned: boolean } | null>(null)
+  useEffect(() => {
+    if (launcherGroup === null || !launcherProfiles) return
+    let active = true
+    void launcherProfiles.list().then(items => {
+      if (active) setProfiles(items)
+    }).catch(error => {
+      if (active) setError(String(error))
+    })
+    return () => { active = false }
+  }, [launcherGroup, launcherPinned, launcherProfiles])
   useEffect(() => {
     if (launcherGroup === null && launcherStatus !== null) return
     let alive = true
@@ -195,15 +211,22 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
     let disposed = false
     let loaded = false
     const pending: import('../../shared/types').SessionEvent[] = []
+    const generations = new Map<string, number>()
     function apply(event: import('../../shared/types').SessionEvent) {
       if (event.type === 'data') return
       if (event.type === 'activity') {
-        setSessions(list => list.map(session => session.id === event.id && session.generation === event.generation ? { ...session, activity: event.activity } : session))
+        if (generations.get(event.id) !== event.generation) return
+        setSessions(list => list.map(session => session.id === event.id && session.generation === event.generation ? { ...session, activity: event.activity ?? undefined } : session))
         const view = visibleState.current
-        if (['done', 'error'].includes(event.activity) && (view.page !== 'workspace' || !view.layout.groups.some((group, index) => group.active === event.id && (!view.zoomed || index === view.layout.focused)))) {
+        if ((event.activity === 'done' || event.activity === 'error') && (view.page !== 'workspace' || !view.layout.groups.some((group, index) => group.active === event.id && (!view.zoomed || index === view.layout.focused)))) {
           setUnread(ids => ids.includes(event.id) ? ids : [...ids, event.id])
         }
         return
+      }
+      if (event.type === 'removed') generations.delete(event.id)
+      else {
+        if ((generations.get(event.session.id) ?? 0) > event.session.generation) return
+        generations.set(event.session.id, event.session.generation)
       }
       if (event.type === 'opened') {
         setSessions(list => list.some(s => s.id === event.session.id) ? list : [...list, event.session])
@@ -222,6 +245,7 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
       function readSaved(key: string): unknown {
         try { return JSON.parse(window.localStorage.getItem(key) || 'null') } catch { return null }
       }
+      for (const session of list) generations.set(session.id, session.generation)
       setSessions(list); setFolder(cwd)
       dispatchSpace({ type: 'restore', ids: list.map(s => s.id), legacy: readSaved('shumora.terminal-layout'), saved: readSaved(spacesKey) })
       loaded = true; pending.forEach(apply)
@@ -250,6 +274,7 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
     selectedFolder?: string
     reportToModal?: boolean
     agent?: LaunchHarness
+    profileId?: string
   }
   async function createSession({
     group = layout.focused,
@@ -258,7 +283,8 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
     duplicate = false,
     selectedFolder,
     reportToModal = false,
-    agent
+    agent,
+    profileId
   }: CreateSessionOptions = {}) {
     if (busy) return
     setBusy(true)
@@ -272,7 +298,11 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
       }
       if (cwd === null) return
       setCreatingGroup(group)
-      const session = agent === undefined ? await window.workspace.create(cwd) : await window.workspace.create(cwd, agent)
+      const launch = profileId !== undefined
+        ? launcherProfiles?.launch(profileId, cwd || undefined)
+        : agent === undefined ? await window.workspace.create(cwd) : await window.workspace.create(cwd, agent)
+      if (!launch) throw new Error('Launcher profiles are unavailable.')
+      const session = await launch
       setSessions(list => (list.some(s => s.id === session.id) ? list.map(s => (s.id === session.id ? session : s)) : [...list, session]))
       if (session.status === 'error') setError(session.error || 'Could not start the terminal session')
       if (orientation) {
@@ -344,7 +374,18 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
             }
           }}
           positioning={{ placement: 'bottom-end' }}
-          onSelect={({ value }) => void createSession({ group: index, agent: value === 'shell' ? undefined : value as LaunchHarness })}
+          onExitComplete={() => {
+            const pending = profileManagerLauncher.current
+            if (pending?.group === index && pending.pinned === pinned) {
+              profileManagerLauncher.current = null
+              setManageProfiles(true)
+            }
+          }}
+          onSelect={({ value }) => {
+            if (value === 'manage-profiles') profileManagerLauncher.current = { group: index, pinned }
+            else if (value.startsWith('profile:')) void createSession({ group: index, profileId: value.slice('profile:'.length) })
+            else void createSession({ group: index, agent: value === 'shell' ? undefined : value as LaunchHarness })
+          }}
         >
           <Menu.Trigger asChild>
             <button type="button" className="layout-icon-button" disabled={busy} aria-label={pinned && split ? t("New session options in focused pane") : t("New session options in group {number}", { number: index + 1 })}>
@@ -360,6 +401,17 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
                     <HarnessIcon agent={agent} />{TERMINAL_AGENT_LABELS[agent]}
                   </Menu.Item>
                 ))}
+                {launcherProfiles && <>
+                  <Menu.Separator />
+                  {profiles.map(profile => <Menu.Item key={profile.id} value={`profile:${profile.id}`} disabled={busy || !!profile.unavailableReason}>
+                    <HarnessIcon agent="custom" />
+                    <Stack gap="0" maxW="280px" overflowWrap="anywhere">
+                      <Text>{profile.name}</Text>
+                      <Text fontSize="xs">{profile.unavailableReason ?? profile.executable}</Text>
+                    </Stack>
+                  </Menu.Item>)}
+                  <Menu.Item value="manage-profiles">{t('Manage launcher profiles…')}</Menu.Item>
+                </>}
               </Menu.Content>
             </Menu.Positioner>
           </Portal>
@@ -426,7 +478,7 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
           const index = layout.groups.findIndex(g => g.ids.includes(session.id))
           const visible = !!panes[index] && layout.groups[index].active === session.id
           return <div key={session.id} id={`panel-${session.id}`} role="tabpanel" aria-labelledby={`tab-${session.id}`} className="session-panel" style={{ ...position(Math.max(0, index), 2), display: visible ? 'flex' : 'none' }}>
-            <TerminalPane zoomed={visible && zoomed} session={session} visible={visible && page === 'workspace'} focused={visible && page === 'workspace' && layout.focused === index} autoFocusBlocked={settingsOpen || tabMenu !== null || launcherGroup !== null || renaming !== null} onFocus={() => dispatch({ type: 'focus', group: index })} />
+            <TerminalPane zoomed={visible && zoomed} session={session} visible={visible && page === 'workspace'} focused={visible && page === 'workspace' && layout.focused === index} autoFocusBlocked={settingsOpen || tabMenu !== null || launcherGroup !== null || renaming !== null || manageProfiles} onFocus={() => dispatch({ type: 'focus', group: index })} />
           </div>
         })}
         {separators.map(separator => <div key={separator.path} className={`group-separator separator-${separator.orientation}`} role="separator" tabIndex={0} aria-label={t("Resize terminal groups")} aria-orientation={separator.orientation === 'right' ? "vertical" : "horizontal"} aria-valuemin={25} aria-valuemax={75} aria-valuenow={separator.ratio} style={{ position: 'absolute', left: separator.orientation === 'right' ? `calc(${separator.left}% - 3px)` : `${separator.left}%`, top: separator.orientation === 'down' ? `calc(${separator.top}% - 3px)` : `${separator.top}%`, width: separator.orientation === 'right' ? 6 : `${separator.width}%`, height: separator.orientation === 'down' ? 6 : `${separator.height}%` }}
@@ -487,6 +539,10 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
       {page === '9router' && routerInstalled && <RouterDashboard />}
     </Suspense></PageBoundary>
     <GitAskPassModal />
+    {manageProfiles && launcherProfiles && <LauncherProfilesDialog api={launcherProfiles} onClose={() => {
+      setManageProfiles(false)
+      setProfiles([])
+    }} />}
     {tabMenu && <Portal><div ref={tabMenuElement} className="terminal-tab-menu" role="menu" aria-labelledby={`tab-${tabMenu.id}`} style={{ left: tabMenu.x, top: tabMenu.y }} onKeyDown={event => {
       const items = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'))
       const current = items.indexOf(document.activeElement as HTMLButtonElement)
