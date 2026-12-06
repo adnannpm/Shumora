@@ -15,6 +15,10 @@ vi.mock('../src/renderer/src/TerminalPane', () => ({ TerminalPane: () => <div>Ra
 function UI() {
   return <Provider><Sidebar page="settings" onPage={() => {}} collapsed={false} onCollapsedChange={() => {}} routerInstalled={false} /><Settings /><MeetingRoom sessions={[]} /></Provider>
 }
+function chooseOption(comboboxLabel: string, optionLabel: string) {
+  fireEvent.click(screen.getByRole('combobox', { name: comboboxLabel }))
+  fireEvent.click(screen.getByRole('option', { name: optionLabel }))
+}
 beforeEach(() => {
   Object.defineProperty(window, 'localStorage', { configurable: true, value: new JSDOM('', { url: 'https://shumora.test' }).window.localStorage })
 })
@@ -23,22 +27,22 @@ it('defaults to English and immediately translates settings, navigation and meet
   window.meetings = { snapshot: async () => ({ state: { revision: 0, phase: 'setup', agenda: '', participants: [], leader: 'user', messages: [], round: 0 }, agents: {} }), onChange: () => () => {} } as any
   render(<UI />)
   expect(document.documentElement.lang).toBe('en')
-  expect((screen.getByLabelText('Language') as HTMLSelectElement).value).toBe('en')
+  expect(screen.getByRole('combobox', { name: 'Language' }).getAttribute('data-value')).toBe('en')
   fireEvent.change(screen.getByLabelText('Discussion topic'), { target: { value: 'Keep my English agenda' } })
-  fireEvent.change(screen.getByLabelText('Language'), { target: { value: 'id' } })
+  chooseOption('Language', 'Bahasa Indonesia')
   expect(document.documentElement.lang).toBe('id')
   expect(screen.getByRole('heading', { name: 'Pengaturan' })).toBeTruthy()
   expect(screen.getByRole('button', { name: 'Pustaka' })).toBeTruthy()
   expect((screen.getByLabelText('Topik diskusi') as HTMLTextAreaElement).value).toBe('Keep my English agenda')
   expect(window.localStorage.getItem('shumora.language')).toBe('id')
-  fireEvent.change(screen.getByLabelText('Bahasa'), { target: { value: 'en' } })
+  chooseOption('Bahasa', 'English')
   expect(screen.getByRole('heading', { name: 'Settings' })).toBeTruthy()
 })
 it('selects and restores Simplified Chinese without changing user content', () => {
   window.meetings = { snapshot: async () => ({ state: { revision: 0, phase: 'setup', agenda: '', participants: [], leader: 'user', messages: [], round: 0 }, agents: {} }), onChange: () => () => {} } as any
   const view = render(<UI />)
   fireEvent.change(screen.getByLabelText('Discussion topic'), { target: { value: 'My original agenda' } })
-  fireEvent.change(screen.getByLabelText('Language'), { target: { value: 'zh' } })
+  chooseOption('Language', '中文（简体）')
   expect(screen.getByRole('heading', { name: '设置' })).toBeTruthy()
   expect(screen.getByRole('button', { name: '资源库' })).toBeTruthy()
   expect((screen.getByLabelText('讨论主题') as HTMLTextAreaElement).value).toBe('My original agenda')
@@ -46,8 +50,8 @@ it('selects and restores Simplified Chinese without changing user content', () =
   expect(window.localStorage.getItem('shumora.language')).toBe('zh')
   view.unmount()
   render(<UI />)
-  expect((screen.getByLabelText('语言') as HTMLSelectElement).value).toBe('zh')
-  fireEvent.change(screen.getByLabelText('语言'), { target: { value: 'en' } })
+  expect(screen.getByRole('combobox', { name: '语言' }).getAttribute('data-value')).toBe('zh')
+  chooseOption('语言', 'English')
   expect(screen.getByRole('heading', { name: 'Settings' })).toBeTruthy()
 })
 it('covers existing locale keys and preserves interpolation placeholders', () => {
@@ -76,11 +80,11 @@ it('allows changing language even when preference storage is unavailable', () =>
   vi.spyOn(window.localStorage, 'getItem').mockImplementation(() => { throw new Error('Storage blocked') })
   vi.spyOn(window.localStorage, 'setItem').mockImplementation(() => { throw new Error('Storage blocked') })
   render(<UI />)
-  fireEvent.change(screen.getByLabelText('Language'), { target: { value: 'id' } })
+  chooseOption('Language', 'Bahasa Indonesia')
   expect(screen.getByRole('heading', { name: 'Pengaturan' })).toBeTruthy()
 })
 it('falls back to English for an unsupported preference', () => {
   window.localStorage.setItem('shumora.language', 'fr')
   render(<UI />)
-  expect((screen.getByLabelText('Language') as HTMLSelectElement).value).toBe('en')
+  expect(screen.getByRole('combobox', { name: 'Language' }).getAttribute('data-value')).toBe('en')
 })

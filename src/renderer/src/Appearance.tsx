@@ -1,11 +1,14 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
-export type AppTheme = 'light' | 'dark' | 'auto'
+export type AppTheme = 'light' | 'dark' | 'default-terminal' | 'auto'
 const AppearanceContext = createContext<{ theme: AppTheme; setTheme: (theme: AppTheme) => void } | null>(null)
+function isAppTheme(value: string | null): value is AppTheme {
+  return value === 'light' || value === 'dark' || value === 'default-terminal' || value === 'auto'
+}
 export function AppearanceProvider({ children }: { children: ReactNode }) {
   const [theme, setTheme] = useState<AppTheme>(() => {
     try {
       const saved = window.localStorage.getItem('shumora.theme')
-      return saved === 'dark' || saved === 'auto' ? saved : 'light'
+      return isAppTheme(saved) ? saved : 'light'
     } catch { return 'light' }
   })
   useEffect(() => {
@@ -15,9 +18,10 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
     let alive = true, changed = false
     const applyTheme = () => {
       const resolved = theme === 'auto' ? ((nativeDark ?? media?.matches) ? 'dark' : 'light') : theme
-      root.classList.toggle('dark', resolved === 'dark'); root.classList.toggle('light', resolved === 'light')
-      root.dataset.webtuiTheme = resolved === 'dark' ? 'tokyo-night' : 'catppuccin-latte'
-      root.style.colorScheme = resolved
+      const isDark = resolved === 'dark' || resolved === 'default-terminal'
+      root.classList.toggle('dark', isDark); root.classList.toggle('light', !isDark)
+      root.dataset.webtuiTheme = resolved === 'default-terminal' ? 'default-terminal' : resolved === 'dark' ? 'tokyo-night' : 'catppuccin-latte'
+      root.style.colorScheme = isDark ? 'dark' : 'light'
     }
     applyTheme()
     media?.addEventListener('change', applyTheme)
