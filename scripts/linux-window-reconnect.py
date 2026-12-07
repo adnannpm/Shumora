@@ -37,14 +37,18 @@ def main_window(ui, screen):
     return until("Shumora window", find)
 
 
-def web_button(name):
+def web_accessible(name, role=None):
     for app in pyatspi.Registry.getDesktop(0):
-        if app.name == "shumora-tauri":
+        if app.name in ("shumora-tauri", "shumora"):
             match = pyatspi.findDescendant(app, lambda node:
-                node.getRole() == pyatspi.ROLE_PUSH_BUTTON and node.name == name
+                node.name == name and (role is None or node.getRole() == role)
                 and node.getState().contains(pyatspi.STATE_SHOWING))
             if match:
                 return match
+
+
+def web_button(name):
+    return web_accessible(name, pyatspi.ROLE_PUSH_BUTTON)
 
 
 def close_window(ui, screen, window, choice):
@@ -139,6 +143,20 @@ exit $?
 
         ui = subprocess.Popen([binary], env=env)
         window = main_window(ui, screen)
+        # Read the detached job's replay through the real Ghostty Web scrollback.
+        open_snapshot = until("enabled terminal scrollback", lambda: (
+            button if (button := web_button("Open scrollback as text"))
+            and button.getState().contains(pyatspi.STATE_SENSITIVE) else None))
+        # The button can be enabled before the async renderer writes replay data.
+        # Reopen its immutable snapshot until the replay includes the marker.
+        def rendered_output():
+            assert open_snapshot.queryAction().doAction(0), "Could not open scrollback"
+            field = until("scrollback snapshot text", lambda: web_accessible("Scrollback text"))
+            actual = field.queryText().getText(0, -1)
+            subprocess.run(["xdotool", "windowfocus", str(window.id), "key", "Escape"], check=True)
+            until("closed scrollback snapshot", lambda: web_accessible("Scrollback text") is None)
+            return f"Detached job {job_pid}" in actual
+        until("Ghostty Web rendered output from the original PTY job", rendered_output)
         # Focus the restored terminal, then send one newline through the renderer.
         # The fixture records its PID as soon as input reaches the original job.
         def send_input():
