@@ -81,6 +81,7 @@ export interface WorkspaceAPI {
   openWorkspace?(legacyInvalid: boolean, choice?: WorkspaceRecoveryChoice): Promise<WorkspaceOpen>
   saveWorkspaceLayout?(layout: unknown): Promise<void>
   routerAuth?: RouterAuthAPI
+  exportWorkspacePreferences?(json: string): Promise<boolean>
   importElectronTabs?(): Promise<number | null>
   skillStatus?(): Promise<Record<string, number>>
   onSkillsChange?(callback: (counts: Record<string, number>) => void): () => void

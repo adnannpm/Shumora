@@ -30,6 +30,7 @@ export function createTauriWorkspace(call: typeof invoke) {
     list: () => call('session_list'),
     openWorkspace: (legacyInvalid, choice) => call('workspace_open', { legacyInvalid, choice }),
     saveWorkspaceLayout: layout => call('workspace_save_layout', { layout }),
+    exportWorkspacePreferences: json => call('export_workspace_preferences', { json }),
     importElectronTabs: () => call('import_electron_tabs'),
     creationFolder: id => call('session_creation_folder', { id }),
     create: (cwd, agent) => call('session_create', { cwd, agent }),
