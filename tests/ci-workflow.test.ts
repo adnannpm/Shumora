@@ -24,5 +24,19 @@ it('keeps a stable verify gate that fails if any platform fails or is cancelled'
   expect(gate.needs).toContain('platform')
   expect(gate.if).toBe('always()')
   expect(gate.steps[0].env.RESULT).toBe('${{ needs.platform.result }}')
-  expect(gate.steps[0].run).toContain('test "$RESULT" = success')
+  expect(gate.needs).toContain('macos-preview')
+  expect(gate.steps[0].env.MACOS_RESULT).toBe('${{ needs.macos-preview.result }}')
+  expect(gate.steps[0].run).toContain('test "$RESULT" = success && test "$MACOS_RESULT" = success')
+})
+
+it('qualifies and packages the Apple silicon macOS preview', () => {
+  const job = workflow('ci').jobs['macos-preview']
+  expect(job['runs-on']).toBe('macos-15')
+  const steps = job.steps.map((step: { run?: string }) => step.run || '').join('\n')
+  expect(steps).toContain('test "$(uname -m)" = arm64')
+  expect(steps).toContain('cargo test --locked')
+  expect(steps).toContain('macos_clipboard_round_trip')
+  expect(steps).toContain('npm run dist')
+  expect(steps).toContain('macos-preview-smoke.sh preview/Shumora-preview-macos-arm64.zip')
+  expect(job.steps.at(-1).with.name).toBe('Shumora-preview-macos-arm64')
 })

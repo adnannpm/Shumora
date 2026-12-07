@@ -4,11 +4,16 @@ pub mod commit_message;
 pub mod diagnostics;
 pub mod git_review;
 pub mod packages;
+#[cfg(any(target_os = "macos", all(unix, test)))]
+pub mod platform_path;
 pub mod preferences;
 #[cfg(feature = "desktop")]
 pub mod router;
 #[cfg(target_os = "linux")]
 pub mod runtime;
+#[cfg(any(not(target_os = "linux"), test))]
+pub mod runtime_local;
+mod runtime_dispatch;
 pub mod sessions;
 pub mod terminal_appearance;
 mod terminal_history;
