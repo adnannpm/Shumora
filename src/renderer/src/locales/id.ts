@@ -426,7 +426,7 @@ export const indonesian: Record<string, string> = {
   'Working': 'Bekerja', 'Waiting for input': 'Menunggu input', 'Done': 'Selesai', 'Agent error': 'Error agen',
   'Status unavailable': 'Status tidak tersedia', 'Unread agent update': 'Status agen belum dibaca',
   'Agent notifications': 'Notifikasi agen',
-  'Notify when an agent finishes or fails while Shumora is in the background.': 'Beri notifikasi saat agen selesai atau gagal ketika Shumora tidak aktif.',
+  'Notify when an agent starts waiting for input and its terminal is not being viewed.': 'Beri notifikasi saat agen mulai menunggu masukan dan terminalnya sedang tidak dilihat.',
   'Could not save notification preference.': 'Tidak dapat menyimpan preferensi notifikasi.',
   'General': 'Umum', 'About & Updates': 'Tentang & Pembaruan', 'Troubleshooting': 'Pemecahan masalah',
   'Report details': 'Detail laporan', 'Language and appearance for this device.': 'Bahasa dan tampilan untuk perangkat ini.',
