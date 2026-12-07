@@ -1,5 +1,10 @@
 // Simplified Chinese UI copy. User content, package metadata and terminal output stay untouched.
 export const chinese: Record<string, string> = {
+  'Agent Inbox': '智能体收件箱',
+  'Sessions needing attention: {number}': '需要关注的会话：{number}',
+  'Recently completed': '最近完成',
+  'No agents need attention': '目前没有需要关注的智能体',
+  'Waiting agents, errors, and unread completions appear here.': '在这里查看等待输入、出错和未读的已完成任务。',
   'Themes': '主题',
   'Theme extensions': '主题扩展',
   'Browse UI themes from the Shumora registry, install by package name or GitHub repo, or import a local JSON theme.': '从 Shumora 注册表浏览界面主题，通过包名或 GitHub 仓库安装，或导入本地 JSON 主题。',
