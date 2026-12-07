@@ -39,6 +39,8 @@ export function createTauriWorkspace(call: typeof invoke) {
     close: id => call('session_close', { id }),
     stop: id => call('session_stop', { id }),
     restart: id => call('session_restart', { id }),
+    resumeClaude: id => call('session_resume_claude', { id }),
+    openRegularShell: id => call('session_open_regular_shell', { id }),
     rename: (id, name) => call('session_rename', { id, name }),
     folder: () => call('workspace_folder'),
     chooseFolder: defaultPath => call('choose_folder', { defaultPath }),

@@ -1,5 +1,9 @@
 // Simplified Chinese UI copy. User content, package metadata and terminal output stay untouched.
 export const chinese: Record<string, string> = {
+  'This tab has a saved Claude Code conversation.': '此标签页有一个已保存的 Claude Code 会话。',
+  'This tab’s saved conversation is not supported.': '不支持此标签页中已保存的会话。',
+  'Resume Claude Code': '继续 Claude Code',
+  'Open regular shell': '打开普通终端',
   'Themes': '主题',
   'Theme extensions': '主题扩展',
   'Browse UI themes from the Shumora registry, install by package name or GitHub repo, or import a local JSON theme.': '从 Shumora 注册表浏览界面主题，通过包名或 GitHub 仓库安装，或导入本地 JSON 主题。',

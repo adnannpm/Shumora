@@ -36,6 +36,7 @@ Shumora runs real terminals on your machine. It does **not** replace your shell 
 - **Automatic Workspace Recovery:** Shumora stores bounded layout snapshots (up to 5 snapshots) so if a saved workspace file is ever corrupted, you can restore the latest backup or reset cleanly without losing control.
 
 ### Flexible Launchers & Agent Activity
+- **Claude Code resume:** After restarting Shumora, choose Resume Claude Code in a tab created with the built-in Claude Code launcher, or open a regular shell. Shumora saves only the agent kind and session UUID; [Claude Code stores and loads its own conversation](https://code.claude.com/docs/en/how-claude-code-works#work-with-sessions). Nothing is launched or sent to Claude Code automatically.
 - **System Shell & Auto-Detected Harnesses:** Open a standard shell (`CLI`) or launch auto-detected coding harnesses (**Pi, OpenCode, Claude Code, Codex, Gemini CLI, Aider**) directly from the `+` menu.
 - **Custom Launcher Profiles:** Define reusable custom executables and arguments and launch them in any pane's working directory.
 - **Structured Agent Activity:** Native terminal activity detection (`working`, `waiting`, `done`, `error`) with unread indicators on hidden tabs.

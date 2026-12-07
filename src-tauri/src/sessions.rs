@@ -75,6 +75,31 @@ pub enum Status {
     Error,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResumeReference {
+    pub agent: Agent,
+    pub session_id: String,
+}
+impl ResumeReference {
+    fn for_new(agent: Agent) -> Option<Self> {
+        (agent == Agent::Claude).then(|| Self {
+            agent,
+            session_id: Uuid::new_v4().to_string(),
+        })
+    }
+
+    fn claude_id(&self) -> Result<Uuid, String> {
+        if self.agent != Agent::Claude {
+            return Err("This saved conversation does not belong to Claude Code.".into());
+        }
+        Uuid::parse_str(&self.session_id)
+            .ok()
+            .filter(|id| !id.is_nil())
+            .ok_or_else(|| "The saved Claude Code session ID is invalid.".into())
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Session {
@@ -84,6 +109,8 @@ pub struct Session {
     pub agent: Agent,
     pub status: Status,
     pub generation: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resume: Option<ResumeReference>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub activity: Option<Activity>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -298,6 +325,7 @@ impl Sessions {
                     agent,
                     status: Status::Exited,
                     generation: 0,
+                    resume: ResumeReference::for_new(agent),
                     activity: None,
                     error: None,
                     exit_code: None,
@@ -308,7 +336,7 @@ impl Sessions {
                 process: None,
             });
         }
-        self.start(&id)
+        self.start(&id, false)
     }
     pub fn restore(&self, tabs: Vec<SavedSession>) -> Result<(), String> {
         let _gate = self.lifecycle.lock().unwrap();
@@ -320,6 +348,7 @@ impl Sessions {
         }
         for tab in tabs {
             let id = tab.id.clone();
+            let waiting_for_choice = tab.resume.is_some();
             {
                 let mut state = self.state.lock().unwrap();
                 state.entries.push(Entry {
@@ -330,6 +359,7 @@ impl Sessions {
                         agent: Agent::Shell,
                         status: Status::Exited,
                         generation: 0,
+                        resume: tab.resume,
                         activity: None,
                         error: None,
                         exit_code: None,
@@ -340,31 +370,43 @@ impl Sessions {
                     process: None,
                 });
             }
-            self.start(&id)?;
+            // Existing shell-only tabs keep restoring normally. A saved agent
+            // conversation is inert until the user chooses Resume or Open shell.
+            if !waiting_for_choice {
+                self.start(&id, false)?;
+            }
         }
         Ok(())
     }
-    fn start(&self, id: &str) -> Result<Session, String> {
-        let (agent, cwd, custom_command) = {
+    fn start(&self, id: &str, resuming: bool) -> Result<Session, String> {
+        let (agent, cwd, custom_command, resume) = {
             let mut state = self.state.lock().unwrap();
             let entry = state.entry(id)?;
             (
                 entry.session.agent,
                 entry.session.cwd.clone(),
                 entry.custom_command.clone(),
+                entry.session.resume.clone(),
             )
         };
         let spawned = (|| {
             if !cwd.is_dir() {
                 return Err("Working directory is not a folder".into());
             }
-            let command = match custom_command {
+            let mut command = match custom_command {
                 Some(mut command) => {
                     command.cwd(&cwd);
                     command
                 }
                 None => (self.launch)(agent, &cwd)?,
             };
+            if let (Agent::Claude, Some(reference)) = (agent, resume) {
+                let id = reference.claude_id()?.to_string();
+                command.args([
+                    if resuming { "--resume" } else { "--session-id" },
+                    id.as_str(),
+                ]);
+            }
             let pair = native_pty_system()
                 .openpty(dimensions(100, 30)?)
                 .map_err(message)?;
@@ -407,7 +449,7 @@ impl Sessions {
                 });
                 let weak = Arc::downgrade(&self.state);
                 let worker_session = session.clone();
-                thread::spawn(move || pump(weak, process, worker_session, reader));
+                thread::spawn(move || pump(weak, process, worker_session, reader, resuming));
                 return Ok(session);
             }
             Err(error) => {
@@ -496,9 +538,79 @@ impl Sessions {
     }
     pub fn restart(&self, id: &str) -> Result<Session, String> {
         let _gate = self.lifecycle.lock().unwrap();
+        {
+            let mut state = self.state.lock().unwrap();
+            let entry = state.entry(id)?;
+            if entry.process.is_none() && entry.session.resume.is_some() {
+                return Err("Choose Resume Claude Code or Open shell for this saved tab.".into());
+            }
+        }
         self.stop_locked(id)?;
-        self.start(id)
+        {
+            let mut state = self.state.lock().unwrap();
+            let entry = state.entry(id)?;
+            entry.session.resume = ResumeReference::for_new(entry.session.agent);
+        }
+        self.start(id, false)
     }
+
+    pub fn resume_claude(&self, id: &str) -> Result<Session, String> {
+        let _gate = self.lifecycle.lock().unwrap();
+        {
+            let mut state = self.state.lock().unwrap();
+            let entry = state.entry(id)?;
+            if entry.process.is_some()
+                || !matches!(entry.session.agent, Agent::Shell | Agent::Claude)
+            {
+                return Err("This tab cannot resume a Claude Code conversation.".into());
+            }
+            let conversation = entry
+                .session
+                .resume
+                .as_ref()
+                .ok_or("This tab has no saved Claude Code conversation.")?
+                .claude_id()?;
+            if !entry.session.cwd.is_dir() {
+                return Err("The original working directory is unavailable. You can open a regular shell instead.".into());
+            }
+            if state.entries.iter().any(|other| {
+                other.session.id != id
+                    && other.process.is_some()
+                    && other
+                        .session
+                        .resume
+                        .as_ref()
+                        .and_then(|reference| reference.claude_id().ok())
+                        == Some(conversation)
+            }) {
+                return Err("This Claude Code conversation is already open in another tab.".into());
+            }
+            let entry = state.entry(id)?;
+            entry.session.agent = Agent::Claude;
+        }
+        self.start(id, true)
+    }
+
+    pub fn open_regular_shell(&self, id: &str) -> Result<Session, String> {
+        let _gate = self.lifecycle.lock().unwrap();
+        {
+            let mut state = self.state.lock().unwrap();
+            let entry = state.entry(id)?;
+            if entry.process.is_some() || entry.session.resume.is_none() {
+                return Err("This tab is not waiting to resume a conversation.".into());
+            }
+            if !entry.session.cwd.is_dir() {
+                entry.session.cwd = std::env::var_os("HOME")
+                    .map(PathBuf::from)
+                    .filter(|path| path.is_absolute() && path.is_dir())
+                    .unwrap_or_else(std::env::temp_dir);
+            }
+            entry.session.agent = Agent::Shell;
+            entry.session.resume = None;
+        }
+        self.start(id, false)
+    }
+
     pub fn close(&self, id: &str) -> Result<bool, String> {
         let _gate = self.lifecycle.lock().unwrap();
         if self.state.lock().unwrap().entry(id).is_err() {
@@ -528,6 +640,7 @@ fn pump(
     process: Arc<Process>,
     session: Session,
     mut reader: Box<dyn Read + Send>,
+    resuming: bool,
 ) {
     let mut parser = activity::Parser::default();
     let mut raw = [0; 8192];
@@ -615,6 +728,11 @@ fn pump(
                 entry.process = None;
                 entry.session.status = Status::Exited;
                 entry.session.exit_code = code;
+                if resuming && code.is_some_and(|code| code != 0) {
+                    entry.session.error = Some(
+                        "Claude Code could not resume this conversation. Check the terminal message or open a regular shell.".into(),
+                    );
+                }
                 let session = entry.session.clone();
                 state.emit(Event::State { session });
             }

@@ -16,6 +16,7 @@ fn round_trips_terminal_metadata_and_refuses_corrupt_profiles_without_rewriting(
         id: "id-one".into(),
         name: "Saved tab".into(),
         cwd: PathBuf::from("/tmp"),
+        resume: None,
     };
     save(&path, std::slice::from_ref(&tab)).unwrap();
     let json: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();

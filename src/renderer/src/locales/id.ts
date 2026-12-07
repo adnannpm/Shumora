@@ -1,5 +1,9 @@
 // Application-owned copy only. Terminal output, user content and remote metadata stay untouched.
 export const indonesian: Record<string, string> = {
+  'This tab has a saved Claude Code conversation.': 'Tab ini menyimpan percakapan Claude Code.',
+  'This tab’s saved conversation is not supported.': 'Percakapan tersimpan di tab ini tidak didukung.',
+  'Resume Claude Code': 'Lanjutkan Claude Code',
+  'Open regular shell': 'Buka shell biasa',
   'Themes': 'Tema',
   'Theme extensions': 'Ekstensi tema',
   'Browse UI themes from the Shumora registry, install by package name or GitHub repo, or import a local JSON theme.': 'Jelajahi tema UI dari registry Shumora, pasang lewat nama paket atau repo GitHub, atau impor file tema JSON lokal.',

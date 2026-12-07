@@ -1,4 +1,7 @@
-use crate::{sessions::Session, workspace_layout::Spaces};
+use crate::{
+    sessions::{ResumeReference, Session},
+    workspace_layout::Spaces,
+};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashSet,
@@ -14,6 +17,8 @@ pub struct SavedSession {
     pub id: String,
     pub name: String,
     pub cwd: PathBuf,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resume: Option<ResumeReference>,
 }
 
 impl From<Session> for SavedSession {
@@ -22,6 +27,7 @@ impl From<Session> for SavedSession {
             id: session.id,
             name: session.name,
             cwd: session.cwd,
+            resume: session.resume,
         }
     }
 }
