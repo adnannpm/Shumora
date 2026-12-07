@@ -1,5 +1,14 @@
 // Simplified Chinese UI copy. User content, package metadata and terminal output stay untouched.
 export const chinese: Record<string, string> = {
+  'Terminal copy mode': '终端复制模式',
+  'Copy mode active': '复制模式已开启',
+  'Arrows to move · Shift + arrows to select · V to select a line · Ctrl/Cmd + C to copy · Esc to exit': '方向键移动 · Shift + 方向键选择 · V 选择当前行 · Ctrl/Cmd + C 复制 · Esc 退出',
+  'Copy selection': '复制所选内容',
+  'Exit copy mode': '退出复制模式',
+  'Could not copy terminal output. Try again.': '无法复制终端输出，请重试。',
+  'Terminal output selection': '终端输出选择',
+  'Copy mode': '复制模式',
+  'Terminal copy mode (Ctrl/Cmd + Shift + Space)': '终端复制模式 (Ctrl/Cmd + Shift + 空格)',
   'Themes': '主题',
   'Theme extensions': '主题扩展',
   'Browse UI themes from the Shumora registry, install by package name or GitHub repo, or import a local JSON theme.': '从 Shumora 注册表浏览界面主题，通过包名或 GitHub 仓库安装，或导入本地 JSON 主题。',

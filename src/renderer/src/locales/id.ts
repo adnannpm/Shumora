@@ -1,5 +1,14 @@
 // Application-owned copy only. Terminal output, user content and remote metadata stay untouched.
 export const indonesian: Record<string, string> = {
+  'Terminal copy mode': 'Mode salin terminal',
+  'Copy mode active': 'Mode salin aktif',
+  'Arrows to move · Shift + arrows to select · V to select a line · Ctrl/Cmd + C to copy · Esc to exit': 'Panah untuk bergerak · Shift + panah untuk memilih · V untuk memilih satu baris · Ctrl/Cmd + C untuk menyalin · Esc untuk keluar',
+  'Copy selection': 'Salin pilihan',
+  'Exit copy mode': 'Keluar dari mode salin',
+  'Could not copy terminal output. Try again.': 'Output terminal tidak bisa disalin. Coba lagi.',
+  'Terminal output selection': 'Pilihan output terminal',
+  'Copy mode': 'Mode salin',
+  'Terminal copy mode (Ctrl/Cmd + Shift + Space)': 'Mode salin terminal (Ctrl/Cmd + Shift + Spasi)',
   'Themes': 'Tema',
   'Theme extensions': 'Ekstensi tema',
   'Browse UI themes from the Shumora registry, install by package name or GitHub repo, or import a local JSON theme.': 'Jelajahi tema UI dari registry Shumora, pasang lewat nama paket atau repo GitHub, atau impor file tema JSON lokal.',
