@@ -1,11 +1,7 @@
 //! Per-profile Linux PTY owner. The desktop passes a bound Unix listener to a
 //! headless copy of itself. Only this process owns Sessions (and their PTYs).
-use crate::{
-    sessions::{Agent, Event, Session, Sessions, Snapshot},
-    themes,
-    workspace_store::{self, LoadedProfile, SavedSession, Workspace},
-};
-use portable_pty::CommandBuilder;
+pub use crate::runtime_dispatch::Request;
+use crate::{runtime_dispatch::dispatch, sessions::{Event, Session, Sessions, Snapshot}};
 use rustix::{
     net::{
         AddressFamily, RecvAncillaryBuffer, RecvAncillaryMessage, RecvFlags, SendAncillaryBuffer,
@@ -14,8 +10,7 @@ use rustix::{
     },
     process::geteuid,
 };
-use serde::{Deserialize, Serialize, de::DeserializeOwned};
-use serde_json::Value;
+use serde::{Serialize, de::DeserializeOwned};
 use std::{
     fs::{self, File, OpenOptions},
     io::{self, IoSlice, IoSliceMut, Read, Write},
@@ -65,123 +60,6 @@ fn read_frame<T: DeserializeOwned>(stream: &mut UnixStream, limit: usize) -> io:
     let mut bytes = vec![0; size];
     stream.read_exact(&mut bytes)?;
     Ok(serde_json::from_slice(&bytes)?)
-}
-
-#[derive(Serialize, Deserialize)]
-pub enum Request {
-    Open,
-    Restore(Vec<SavedSession>),
-    List,
-    Cwd(String),
-    CreationFolder(String),
-    Snapshot(String),
-    Create(PathBuf, Agent),
-    CreateCustom(PathBuf, String, PathBuf, Vec<String>),
-    Input(String, String),
-    Resize(String, u16, u16),
-    Rename(String, String),
-    Stop(String),
-    Restart(String),
-    Close(String),
-    Quit,
-}
-
-fn dispatch(sessions: &Sessions, profile: &Path, request: Request) -> Result<Value, String> {
-    let save = || {
-        let tabs = sessions
-            .list()
-            .into_iter()
-            .map(Into::into)
-            .collect::<Vec<_>>();
-        match workspace_store::load_profile(profile) {
-            Ok(Some(LoadedProfile::Current(workspace))) => workspace_store::save_profile(
-                profile,
-                &Workspace {
-                    tabs,
-                    layout: workspace.layout,
-                },
-            ),
-            _ => workspace_store::save(profile, &tabs),
-        }
-    };
-    match request {
-        Request::Open => {
-            if sessions.list().is_empty() {
-                if let Ok(Some(tabs)) = workspace_store::load(profile) {
-                    sessions.restore(tabs)?;
-                }
-            }
-            Ok(Value::Null)
-        }
-        Request::Restore(tabs) => {
-            if sessions.list().is_empty() {
-                sessions.restore(tabs)?;
-            }
-            Ok(Value::Null)
-        }
-        Request::List => serde_json::to_value(sessions.list()).map_err(message),
-        Request::Cwd(id) => serde_json::to_value(sessions.cwd(&id)?).map_err(message),
-        Request::CreationFolder(id) => {
-            serde_json::to_value(sessions.creation_folder(&id)?).map_err(message)
-        }
-        Request::Snapshot(id) => serde_json::to_value(sessions.snapshot(&id)?).map_err(message),
-        Request::Create(cwd, agent) => {
-            let session = sessions.create(&cwd, agent)?;
-            save()?;
-            serde_json::to_value(session).map_err(message)
-        }
-        Request::CreateCustom(cwd, name, executable, args) => {
-            let mut command = CommandBuilder::new(executable);
-            command.args(&args);
-            command.env("TERM", "xterm-256color");
-            command.env("COLORTERM", "truecolor");
-            #[cfg(unix)]
-            if let Ok(exe) = std::env::current_exe() {
-                let bin_dir = themes::cli_bin_dir();
-                if themes::ensure_cli_shim(&bin_dir, &exe).is_ok() {
-                    let path = themes::prepend_path(std::env::var_os("PATH").as_deref(), &bin_dir);
-                    command.env("PATH", path);
-                }
-            }
-            let session = sessions.create_custom(&cwd, name, command)?;
-            if let Err(error) = save() {
-                sessions.close(&session.id).map_err(|close_error| {
-                    format!("Could not save the new tab ({error}) or close it ({close_error}).")
-                })?;
-                return Err(error);
-            }
-            serde_json::to_value(session).map_err(message)
-        }
-        Request::Input(id, data) => {
-            sessions.input(&id, &data)?;
-            Ok(Value::Null)
-        }
-        Request::Resize(id, cols, rows) => {
-            sessions.resize(&id, cols, rows)?;
-            Ok(Value::Null)
-        }
-        Request::Rename(id, name) => {
-            let session = sessions.rename(&id, &name)?;
-            save()?;
-            serde_json::to_value(session).map_err(message)
-        }
-        Request::Stop(id) => {
-            sessions.stop(&id)?;
-            Ok(Value::Null)
-        }
-        Request::Restart(id) => serde_json::to_value(sessions.restart(&id)?).map_err(message),
-        Request::Close(id) => {
-            let closed = sessions.close(&id)?;
-            save()?;
-            Ok(Value::Bool(closed))
-        }
-        Request::Quit => {
-            for session in sessions.list() {
-                sessions.stop(&session.id)?;
-            }
-            Ok(Value::Null)
-        }
-    }
 }
 
 // Pass the output stream over the authenticated control connection. This keeps

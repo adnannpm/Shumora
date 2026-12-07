@@ -1,5 +1,5 @@
 use super::*;
-use crate::sessions::Status;
+use crate::sessions::{Agent, Status};
 use portable_pty::CommandBuilder;
 use std::{env, time::Instant};
 use uuid::Uuid;

@@ -309,6 +309,7 @@ fn write_json(path: &Path, value: &(impl Serialize + ?Sized)) -> Result<(), Stri
         let mut file = options.open(&temporary)?;
         file.write_all(&bytes)?;
         file.sync_all()?;
+        drop(file);
         fs::rename(&temporary, path)
     })();
     if write.is_err() {

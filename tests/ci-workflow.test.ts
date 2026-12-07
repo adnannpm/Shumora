@@ -24,5 +24,19 @@ it('keeps a stable verify gate that fails if any platform fails or is cancelled'
   expect(gate.needs).toContain('platform')
   expect(gate.if).toBe('always()')
   expect(gate.steps[0].env.RESULT).toBe('${{ needs.platform.result }}')
-  expect(gate.steps[0].run).toContain('test "$RESULT" = success')
+  expect(gate.needs).toContain('windows-preview')
+  expect(gate.steps[0].env.WINDOWS_RESULT).toBe('${{ needs.windows-preview.result }}')
+  expect(gate.steps[0].run).toContain('test "$RESULT" = success && test "$WINDOWS_RESULT" = success')
+})
+
+it('qualifies the Windows x64 preview before uploading the package', () => {
+  const job = workflow('ci').jobs['windows-preview']
+  expect(job['runs-on']).toBe('windows-2022')
+  const steps = job.steps.map((step: { run?: string }) => step.run || '').join('\n')
+  expect(steps).toContain('PROCESSOR_ARCHITECTURE')
+  expect(steps).toContain('cargo test --locked')
+  expect(steps).toContain('windows_clipboard_round_trip')
+  expect(steps).toContain('npm run dist')
+  expect(steps).toContain('windows-window-smoke.ps1 -Binary packaged-desktop/shumora-tauri.exe')
+  expect(job.steps.at(-1).with.name).toBe('Shumora-preview-windows-x64')
 })
