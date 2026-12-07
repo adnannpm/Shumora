@@ -37,11 +37,11 @@ def main_window(ui, screen):
     return until("Shumora window", find)
 
 
-def web_accessible(name, role=None):
+def web_accessible(name, *roles):
     for app in pyatspi.Registry.getDesktop(0):
         if app.name in ("shumora-tauri", "shumora"):
             match = pyatspi.findDescendant(app, lambda node:
-                node.name == name and (role is None or node.getRole() == role)
+                node.name == name and (not roles or node.getRole() in roles)
                 and node.getState().contains(pyatspi.STATE_SHOWING))
             if match:
                 return match
@@ -49,6 +49,13 @@ def web_accessible(name, role=None):
 
 def web_button(name):
     return web_accessible(name, pyatspi.ROLE_PUSH_BUTTON)
+
+
+def enabled_scrollback_button():
+    # WebKitGTK exposes an HTML button with aria-haspopup="dialog" as a combo box.
+    button = web_accessible("Open scrollback as text", pyatspi.ROLE_COMBO_BOX, pyatspi.ROLE_PUSH_BUTTON)
+    if button and button.getState().contains(pyatspi.STATE_SENSITIVE):
+        return button
 
 
 def close_window(ui, screen, window, choice):
@@ -94,6 +101,8 @@ def test(binary, root):
     live_folder = root / "live folder"
     live_folder.mkdir()
     env["SHUMORA_TEST_ROOT"] = str(root)
+    history_lines = 150
+    env["SHUMORA_TEST_HISTORY_LINES"] = str(history_lines)
     shell = root / "test-shell"
     shell.write_text("""#!/bin/sh
 echo $$ >> "$SHUMORA_TEST_ROOT/shell.pids"
@@ -107,6 +116,8 @@ sh -c '
     echo $$ >> "$SHUMORA_TEST_ROOT/job.pids"
     while [ ! -f "$SHUMORA_TEST_ROOT/released" ]; do sleep 0.1; done
     echo "Detached job $$"
+    # Push the marker above the visible viewport at the smoke test screen size.
+    seq "$SHUMORA_TEST_HISTORY_LINES"
     echo $$ > "$SHUMORA_TEST_ROOT/detached"
     read -r answer
     echo $$ > "$SHUMORA_TEST_ROOT/input-received"
@@ -144,19 +155,19 @@ exit $?
         ui = subprocess.Popen([binary], env=env)
         window = main_window(ui, screen)
         # Read the detached job's replay through the real Ghostty Web scrollback.
-        open_snapshot = until("enabled terminal scrollback", lambda: (
-            button if (button := web_button("Open scrollback as text"))
-            and button.getState().contains(pyatspi.STATE_SENSITIVE) else None))
+        expected_output = "\n".join([f"Detached job {job_pid}", *map(str, range(1, history_lines + 1))])
         # The button can be enabled before the async renderer writes replay data.
         # Reopen its immutable snapshot until the replay includes the marker.
         def rendered_output():
+            open_snapshot = until("enabled terminal scrollback", enabled_scrollback_button)
             assert open_snapshot.queryAction().doAction(0), "Could not open scrollback"
             field = until("scrollback snapshot text", lambda: web_accessible("Scrollback text"))
             actual = field.queryText().getText(0, -1)
             subprocess.run(["xdotool", "windowfocus", str(window.id), "key", "Escape"], check=True)
             until("closed scrollback snapshot", lambda: web_accessible("Scrollback text") is None)
-            return f"Detached job {job_pid}" in actual
+            return expected_output in actual
         until("Ghostty Web rendered output from the original PTY job", rendered_output)
+        print(f"Ghostty Web scrollback contains the detached output from job {job_pid}", flush=True)
         # Focus the restored terminal, then send one newline through the renderer.
         # The fixture records its PID as soon as input reaches the original job.
         def send_input():
