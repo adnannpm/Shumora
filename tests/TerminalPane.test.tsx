@@ -15,6 +15,7 @@ class MockTerminal {
     getLine: (row: number) => ({ translateToString: () => this.lines[row] })
   } }
   output: string[] = []
+  wasmTerm?: { getScrollbackLength: () => number; getLine: (row: number) => unknown[] }
   disposed = false
   keyHandler?: (event: KeyboardEvent) => boolean
   private host?: HTMLElement
@@ -22,6 +23,7 @@ class MockTerminal {
   loadAddon(addon: { activate: (term: MockTerminal) => void }) { addon.activate(this) }
   attachCustomKeyEventHandler(handler: (event: KeyboardEvent) => boolean) { this.keyHandler = event => !handler(event) }
   getSelection() { return 'selected chat' }
+  clearSelection() {}
   paste(data: string) { this.input(data) }
   open(host: HTMLElement) {
     this.host = host
@@ -273,6 +275,60 @@ it('finds and navigates pane history, updates on output, and returns keyboard fo
   expect(screen.queryByRole('search')).toBeNull()
   expect(document.activeElement).toBe(view.container.querySelector('.ghostty-surface'))
   expect(input).not.toHaveBeenCalled()
+})
+
+it('copies multiline output in the active pane without sending input to the process', async () => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
+  const session: Session = { id: 'one', name: 'Copy fixture', cwd: '/', agent: 'shell', status: 'running', generation: 1 }
+  const input = vi.fn(async () => {})
+  const writeText = vi.fn(async () => {})
+  vi.stubGlobal('appClipboard', { writeText })
+  let emit!: (event: any) => void
+  window.workspace = { input, snapshot: async () => ({ session, output: '', seq: 0 }),
+    onEvent: (callback: typeof emit) => { emit = callback; return () => {} } } as any
+  const view = render(<Provider><TerminalPane session={session} visible focused onFocus={() => {}} /></Provider>)
+  await waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Copy mode' }).disabled).toBe(false))
+  const surface = view.container.querySelector('.ghostty-surface')!
+  terminals[0].wasmTerm = {
+    getScrollbackLength: () => 0,
+    getLine: row => Array.from(['alpha', 'beta'][row] ?? '', char => ({ codepoint: char.codePointAt(0), grapheme_len: 0, width: 1 }))
+  }
+  expect(fireEvent.keyDown(surface, { key: ' ', code: 'Space', ctrlKey: true, shiftKey: true })).toBe(false)
+  expect(screen.getByRole('status').textContent).toBe('Copy mode active')
+  const field = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Terminal output selection' })
+  expect(document.activeElement).toBe(field)
+  expect(field.value).toBe('alpha\nbeta')
+  act(() => {
+    emit({ type: 'data', id: 'one', generation: 1, seq: 1, data: 'background output' })
+    terminals[0].input('navigation should not reach PTY')
+  })
+  expect(terminals[0].output).toEqual(['background output'])
+  expect(input).not.toHaveBeenCalled()
+  field.setSelectionRange(2, field.value.length)
+  fireEvent.keyDown(field, { key: 'c', ctrlKey: true })
+  await waitFor(() => expect(screen.queryByRole('textbox')).toBeNull())
+  expect(writeText).toHaveBeenCalledExactlyOnceWith('pha\nbeta')
+  expect(document.activeElement).toBe(surface)
+})
+
+it('exits copy mode without copying when cancelled or when the pane loses focus', async () => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
+  const session: Session = { id: 'one', name: 'Copy fixture', cwd: '/', agent: 'shell', status: 'running', generation: 1 }
+  const writeText = vi.fn(async () => {})
+  vi.stubGlobal('appClipboard', { writeText })
+  window.workspace = { snapshot: async () => ({ session, output: '', seq: 0 }), onEvent: () => () => {} } as any
+  const view = render(<Provider><TerminalPane session={session} visible focused onFocus={() => {}} /></Provider>)
+  const button = screen.getByRole<HTMLButtonElement>('button', { name: 'Copy mode' })
+  await waitFor(() => expect(button.disabled).toBe(false))
+  fireEvent.click(button)
+  expect(button.getAttribute('aria-pressed')).toBe('true')
+  fireEvent.keyDown(screen.getByRole('textbox', { name: 'Terminal output selection' }), { key: 'Escape' })
+  expect(button.getAttribute('aria-pressed')).toBe('false')
+  expect(document.activeElement).toBe(view.container.querySelector('.ghostty-surface'))
+  fireEvent.click(button)
+  view.rerender(<Provider><TerminalPane session={session} visible focused={false} onFocus={() => {}} /></Provider>)
+  expect(screen.queryByRole('textbox')).toBeNull()
+  expect(writeText).not.toHaveBeenCalled()
 })
 
 it('refits both live panes after a font size change and preserves focus and output', async () => {

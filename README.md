@@ -28,6 +28,7 @@ Shumora runs real terminals on your machine. It does **not** replace your shell 
 - **Split Panes & Zoom:** Split horizontally or vertically up to **4 panes** with keyboard- and mouse-resizable dividers, plus one-click temporary pane zoom and restore.
 - **Named Layout Presets:** Save your favorite split geometries and reapply them to any Space without restarting running processes.
 - **In-Pane Output & Scrollback Search:** Search rendered output and scrollback history directly inside the focused terminal pane.
+- **Keyboard Copy Mode:** Press `Ctrl`/`Cmd` + `Shift` + `Space` in the focused terminal to navigate a read-only pane snapshot. Use arrows to move, hold Shift to select across lines, or press `V` to select the current line. Press `Ctrl`/`Cmd` + `C` to copy or `Esc` to exit. The underlying process keeps running.
 - **Quick Terminal Search:** Search across all open terminals by title or working directory from the sidebar.
 - **Configurable Keyboard Shortcuts:** Customize `Ctrl`/`Cmd` + `Shift` shortcuts for switching tabs, moving focus across panes, splitting, and opening new tabs in Settings.
 

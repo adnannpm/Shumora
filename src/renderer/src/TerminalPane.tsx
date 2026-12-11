@@ -1,4 +1,6 @@
 import { Button, Dialog, Portal } from '@chakra-ui/react'
+import { createPortal } from 'react-dom'
+import { PaneCopyMode } from './PaneCopyMode'
 import { savedOutputChanged } from './saved-terminal-output'
 import { PaneOutputSearch } from './PaneOutputSearch'
 import { getTerminalAppearance, subscribeTerminalAppearance } from './theme'
@@ -14,11 +16,13 @@ export function TerminalPane({ session, visible, focused, zoomed = false, autoFo
   const [scrollback, setScrollback] = useState<ScrollbackSnapshot & { previous?: true }>()
   const [previous, setPrevious] = useState<{ id: string; text: string }>()
   const [searchOpen, setSearchOpen] = useState(false)
+  const [copyMode, setCopyMode] = useState<ScrollbackSnapshot>()
+  const copyModeActive = useRef(false)
   const searchField = useRef<HTMLInputElement>(null)
   const outputChanged = useRef<(() => void) | undefined>(undefined)
   const snapshotField = useRef<HTMLTextAreaElement>(null)
   const shouldFocus = useRef(false)
-  shouldFocus.current = visible && focused && !autoFocusBlocked && !scrollback && !searchOpen
+  shouldFocus.current = visible && focused && !autoFocusBlocked && !scrollback && !searchOpen && !copyMode
   const host = useRef<HTMLDivElement>(null)
   const engineRef = useRef<Awaited<ReturnType<typeof createTerminalEngine>>>(undefined)
   const fit = useRef<(() => void) | null>(null)
@@ -49,6 +53,7 @@ export function TerminalPane({ session, visible, focused, zoomed = false, autoFo
   useEffect(() => {
     setWaitingForOutput(true); setError('')
     setReplay(undefined); setScrollback(undefined); setSearchOpen(false)
+    copyModeActive.current = false; setCopyMode(undefined)
     const element = host.current!
     let disposed = false, ready = false, seq = 0
     let write: ((data: string) => void) | undefined
@@ -77,14 +82,19 @@ export function TerminalPane({ session, visible, focused, zoomed = false, autoFo
       }
       engineRef.current = engine
       term.options.disableStdin = !running.current
-      engine.handleKey(terminalClipboardHandler(term, {
-        copy: text => window.appClipboard ? window.appClipboard.writeText(text) : navigator.clipboard.writeText(text),
+      const handleClipboard = terminalClipboardHandler(term, {
+        copy: copyTerminalText,
         read: () => window.appClipboard?.readText ? window.appClipboard.readText() : navigator.clipboard.readText(),
-        canPaste: () => running.current && !disposed,
+        canPaste: () => running.current && !disposed && !copyModeActive.current,
         report
-      }))
+      })
+      engine.handleKey(event => {
+        if (!copyModeActive.current) return handleClipboard(event)
+        event.preventDefault()
+        return false
+      })
       const input = term.onData(data => {
-        if (!running.current || disposed) return
+        if (!running.current || disposed || copyModeActive.current) return
         void window.workspace.input(session.id, data).catch(report)
       })
       let reportedCols = 0, reportedRows = 0
@@ -163,13 +173,43 @@ export function TerminalPane({ session, visible, focused, zoomed = false, autoFo
   }, [session.id, visible])
   const canOpenScrollback = replay?.id === session.id && replay.generation === session.generation
   useEffect(() => { if (!visible || !focused) setSearchOpen(false) }, [visible, focused])
+  useEffect(() => {
+    if (!visible || !focused || autoFocusBlocked) {
+      copyModeActive.current = false
+      setCopyMode(undefined)
+    }
+  }, [visible, focused, autoFocusBlocked])
   const snapshotOpen = !!scrollback && visible && (scrollback.previous || canOpenScrollback)
   const searchTerminal = canOpenScrollback && visible && focused && !snapshotOpen ? engineRef.current?.terminal : undefined
+  function exitCopyMode(refocus = true) {
+    copyModeActive.current = false
+    setCopyMode(undefined)
+    if (refocus && visible && focused && !autoFocusBlocked) engineRef.current?.terminal.focus()
+  }
+  function enterCopyMode() {
+    if (!engineRef.current || !canOpenScrollback || !visible || !focused || autoFocusBlocked) return
+    setSearchOpen(false)
+    engineRef.current.terminal.clearSelection()
+    copyModeActive.current = true
+    setCopyMode(engineRef.current.captureScrollback(replay.truncated))
+  }
   return <><section className={`terminal-pane dark ${focused ? 'focused' : ''}`} style={{ display: visible ? 'flex' : 'none' }} onPointerDown={onFocus} onKeyDownCapture={event => {
+    if (searchTerminal && !autoFocusBlocked && !event.nativeEvent.isComposing &&
+        event.shiftKey && event.ctrlKey !== event.metaKey && !event.altKey && (event.code === 'Space' || event.key === ' ') &&
+        (event.target instanceof Element && event.target.closest('.ghostty-surface, .pane-copy-mode'))) {
+      event.preventDefault()
+      event.stopPropagation()
+      if (!event.repeat) {
+        if (copyModeActive.current) exitCopyMode()
+        else enterCopyMode()
+      }
+      return
+    }
     if (!searchTerminal || autoFocusBlocked || event.altKey || event.nativeEvent.isComposing ||
         (!event.ctrlKey && !event.metaKey) || event.key.toLowerCase() !== 'f') return
     event.preventDefault()
     event.stopPropagation()
+    exitCopyMode(false)
     setSearchOpen(true)
     searchField.current?.focus()
   }} aria-label={`${session.name} terminal`}>
@@ -177,17 +217,24 @@ export function TerminalPane({ session, visible, focused, zoomed = false, autoFo
       <div><span className={`status-dot ${session.status}`} /><strong>{session.name}</strong><span className="pane-state">{session.status === 'running' ? t("Running") : session.status === 'error' ? t("Failed") : t("Exited")}</span><span className="pane-cwd" title={session.cwd}>{session.cwd}</span></div>
       <div className="pane-header-actions">
         {focused && <button type="button" className="pane-find-button" disabled={!searchTerminal} onClick={() => {
+          exitCopyMode(false)
           setSearchOpen(true)
           searchField.current?.focus()
         }}>{t('Find output')}</button>}
+        {focused && <button type="button" className="pane-find-button" disabled={!searchTerminal || autoFocusBlocked}
+          aria-pressed={!!copyMode} aria-keyshortcuts="Control+Shift+Space Meta+Shift+Space"
+          title={t('Terminal copy mode (Ctrl/Cmd + Shift + Space)')}
+          onClick={() => copyMode ? exitCopyMode() : enterCopyMode()}>{t('Copy mode')}</button>}
         {previous?.id === session.id && <button type="button" className="pane-scrollback-button" aria-haspopup="dialog" onClick={() => {
           if (!focused) onFocus()
           setSearchOpen(false)
+          exitCopyMode(false)
           setScrollback({ text: previous.text, alternate: false, truncated: false, previous: true })
         }}>{t('Previous output')}</button>}
         <button type="button" className="pane-scrollback-button" title={t('Open scrollback as text')} aria-haspopup="dialog" disabled={!canOpenScrollback} onClick={() => {
           if (!engineRef.current || !canOpenScrollback) return
           if (!focused) onFocus()
+          exitCopyMode(false)
           setSearchOpen(false)
           setScrollback(engineRef.current.captureScrollback(replay.truncated))
         }}>{t('Open scrollback as text')}</button>
@@ -213,6 +260,8 @@ export function TerminalPane({ session, visible, focused, zoomed = false, autoFo
     {(session.error || error) && <div className="terminal-error" role="alert"><strong>{t("Session needs attention")}</strong><p>{session.error || error}</p></div>}
     {session.status === 'exited' && !waitingForChoice && <div className="exit-note">{t("Process exited")}{session.exitCode !== undefined ? ` (code ${session.exitCode})` : ''}</div>}
     <div className="terminal-host" ref={host} />
+    {copyMode && canOpenScrollback && visible && focused && !snapshotOpen && !autoFocusBlocked && host.current &&
+      createPortal(<PaneCopyMode snapshot={copyMode} close={exitCopyMode} copy={copyTerminalText} />, host.current)}
     {waitingForOutput && session.status === 'running' && !session.error && !error && <div className="terminal-startup-loading"><span className="terminal-loading-spinner" role="progressbar" aria-label={t('Loading terminal')} /></div>}
   </section>
   <Dialog.Root open={snapshotOpen} onOpenChange={({ open }) => { if (!open) setScrollback(undefined) }}
@@ -233,4 +282,8 @@ export function TerminalPane({ session, visible, focused, zoomed = false, autoFo
       <Dialog.Footer><Dialog.CloseTrigger asChild><Button variant="outline">{t('Close')}</Button></Dialog.CloseTrigger></Dialog.Footer>
     </Dialog.Content></Dialog.Positioner></Portal>
   </Dialog.Root></>
+}
+
+function copyTerminalText(text: string) {
+  return window.appClipboard ? window.appClipboard.writeText(text) : navigator.clipboard.writeText(text)
 }

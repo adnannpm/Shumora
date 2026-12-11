@@ -1,5 +1,14 @@
 // Application-owned copy only. Terminal output, user content and remote metadata stay untouched.
 export const indonesian: Record<string, string> = {
+  'Terminal copy mode': 'Mode salin terminal',
+  'Copy mode active': 'Mode salin aktif',
+  'Arrows to move · Shift + arrows to select · V to select a line · Ctrl/Cmd + C to copy · Esc to exit': 'Panah untuk bergerak · Shift + panah untuk memilih · V untuk memilih satu baris · Ctrl/Cmd + C untuk menyalin · Esc untuk keluar',
+  'Copy selection': 'Salin pilihan',
+  'Exit copy mode': 'Keluar dari mode salin',
+  'Could not copy terminal output. Try again.': 'Output terminal tidak bisa disalin. Coba lagi.',
+  'Terminal output selection': 'Pilihan output terminal',
+  'Copy mode': 'Mode salin',
+  'Terminal copy mode (Ctrl/Cmd + Shift + Space)': 'Mode salin terminal (Ctrl/Cmd + Shift + Spasi)',
   'This tab has a saved Claude Code conversation.': 'Tab ini menyimpan percakapan Claude Code.',
   'This tab’s saved conversation is not supported.': 'Percakapan tersimpan di tab ini tidak didukung.',
   'Resume Claude Code': 'Lanjutkan Claude Code',

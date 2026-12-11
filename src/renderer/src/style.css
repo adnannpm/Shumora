@@ -701,6 +701,18 @@ h1 { margin: 0; font-size: 16px; font-weight: 650; letter-spacing: -.3px; }
 .pane-output-highlights { color: var(--accent); position: absolute; top: 0; left: 0; pointer-events: none; }
 .terminal-host { position: relative; flex: 1; min-height: 0; min-width: 0; overflow: hidden; padding: 0; background: var(--terminal-background, var(--canvas)); }
 .terminal-host .ghostty-surface { width: 100%; height: 100%; outline: none; }
+.pane-copy-mode { position: absolute; inset: 0; z-index: 1; display: flex; flex-direction: column; background: var(--terminal-background, var(--canvas)); }
+.pane-copy-mode-toolbar { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 4px 8px; padding: 6px 8px; background: var(--sidebar); color: var(--text); border-bottom: 1px solid var(--line); font-size: 11px; }
+.pane-copy-mode-toolbar strong { color: var(--accent); }
+.pane-copy-mode-toolbar p { grid-column: 1 / -1; color: var(--muted); }
+.pane-copy-mode-actions { display: flex; gap: 4px; }
+.pane-copy-mode-actions button { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 3px; cursor: pointer; }
+.pane-copy-mode-actions button:hover, .pane-copy-mode-actions button:focus-visible { background: var(--selected); color: var(--accent); }
+.pane-copy-mode-actions button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.pane-copy-mode-error { padding: 6px 8px; background: var(--sidebar); color: var(--danger); font-size: 11px; }
+.pane-copy-mode-text { flex: 1; width: 100%; min-height: 0; padding: 6px 8px; resize: none; overflow: auto; background: transparent; border-radius: 0; font: inherit; line-height: 1.35; }
+.pane-copy-mode-text:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.pane-copy-mode-text::selection { background: var(--accent); color: var(--accent-contrast); }
 .group-separator { background: transparent; touch-action: none; z-index: 2; }
 .group-separator::before { content: ''; position: absolute; border-radius: 999px; background: color-mix(in srgb, var(--line) 55%, transparent); transition: background-color 180ms ease, box-shadow 180ms ease; pointer-events: none; }
 .separator-right { cursor: col-resize; }
