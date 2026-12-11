@@ -1,130 +1,125 @@
 # Shumora
 
-**A desktop workspace for managing multiple Pi Coding Agent sessions.**
+**A native desktop terminal workspace for Linux — with project Spaces, split panes, persistent sessions, Git review, theme extensions, and first-class support for CLI & AI coding harnesses.**
 
-Shumora brings independent Pi terminals into a single application, combining session tabs with focused and split-screen layouts. It preserves Pi’s native terminal experience while providing a dedicated interface for organizing your work.
+[Website & Downloads](https://www.shumora.my.id/) · [Documentation](https://www.shumora.my.id/docs) · [Source Code](https://github.com/adnannpm/Shumora)
 
-Built with Electron, React, TypeScript, xterm.js, and node-pty. Shumora uses an existing Pi installation; cloning or modifying Pi’s source code is not required.
+---
 
-> **Project status:** Early MVP. Linux build and native PTY checks have passed. Full desktop end-to-end testing and Windows runtime validation remain outstanding.
+## What is Shumora?
 
-## Features
+Shumora is a **desktop terminal workspace** built with **Tauri, Rust, React, TypeScript, and Ghostty Web**. Instead of juggling scattered terminal windows across projects, Shumora gives you a structured workspace to run real shells and terminal tools side by side:
 
-- **Instant startup:** Opens one Pi session in your home directory when the application starts.
-- **Session tabs:** Create sessions with the ＋ button, switch between tabs, and close them with ×. Running sessions require confirmation before they are stopped and removed.
-- **Tab groups:** Split the active tab into a second group, arrange groups side by side or top to bottom, and resize the divider by dragging or using arrow keys.
-- **Move and merge:** Move the active tab to the other group or merge both groups without restarting Pi. Closing the last tab in a group collapses that group.
-- **Reserved sidebar:** The sidebar is intentionally empty for future features.
-- **Background continuity:** Hidden sessions keep running when you switch views.
-- **Working directory selection:** Choose a directory for newly created sessions without changing existing ones.
-- **Session controls:** Stop or restart individual processes and inspect launch errors.
-- **Exit confirmation:** Receive a warning before closing the application with active sessions.
+- Organize projects into **Spaces** with dedicated root directories.
+- Arrange up to **four resizable split panes** per Space, zoom any pane temporarily, and save reusable **layout presets**.
+- Keep terminal sessions **alive across window closes on Linux** via a detached per-profile PTY runtime.
+- Review changes, manage branches/worktrees, commit, and push from the built-in **Git Review** panel.
+- Launch plain system shells, custom launcher profiles, or any installed **AI coding CLI** (**Pi, OpenCode, Claude Code, Codex, Antigravity, Aider**) from one launcher.
 
-## Requirements
+Shumora runs real terminals on your machine. It does **not** replace your shell or CLI tools, bundle an AI model, or require any AI provider subscription—AI coding harnesses and 9router are completely optional.
 
-- Node.js **22.19 or later**, using a version supported by the project’s dependencies, and npm.
-- [Pi Coding Agent](https://pi.dev) installed and available through `pi`, with provider authentication configured in Pi.
-- A Linux or Windows desktop environment. Linux requires Electron’s system libraries and appropriate sandbox support.
+---
 
-The native `node-pty` dependency is prepared for Electron during installation. If a compatible prebuilt binary is unavailable, you will need a native build toolchain: a C/C++ compiler, make, and Python on Linux; or the appropriate Visual Studio Build Tools and Python on Windows.
+## Key Features
+
+### Terminal Workspace & Spaces
+- **Project Spaces:** Group tabs by project with a dedicated root folder per Space. New terminals and splits inherit the Space's root folder (or the focused terminal's live working directory).
+- **Live Tab Moves:** Right-click any tab to rename, duplicate, or move it to another Space without stopping or restarting its shell.
+- **Split Panes & Zoom:** Split horizontally or vertically up to **4 panes** with keyboard- and mouse-resizable dividers, plus one-click temporary pane zoom and restore.
+- **Named Layout Presets:** Save your favorite split geometries and reapply them to any Space without restarting running processes.
+- **In-Pane Output & Scrollback Search:** Search rendered output and scrollback history directly inside the focused terminal pane.
+- **Keyboard Copy Mode:** Press `Ctrl`/`Cmd` + `Shift` + `Space` in the focused terminal to navigate a read-only pane snapshot. Use arrows to move, hold Shift to select across lines, or press `V` to select the current line. Press `Ctrl`/`Cmd` + `C` to copy or `Esc` to exit. The underlying process keeps running.
+- **Quick Terminal Search:** Search across all open terminals by title or working directory from the sidebar.
+- **Configurable Keyboard Shortcuts:** Customize `Ctrl`/`Cmd` + `Shift` shortcuts for switching tabs, moving focus across panes, splitting, and opening new tabs in Settings.
+
+### Persistent Linux Runtime & Recovery
+- **Keep Terminals Running on Close (Linux):** Closing the window leaves shells and running commands alive in a detached PTY owner process. Reopening Shumora reconnects to the exact same live sessions—including output produced while the window was closed and each shell's current directory. Choose **Quit and stop terminals** to terminate them explicitly.
+- **Automatic Workspace Recovery:** Shumora stores bounded layout snapshots (up to 5 snapshots) so if a saved workspace file is ever corrupted, you can restore the latest backup or reset cleanly without losing control.
+
+### Flexible Launchers & Agent Activity
+- **Claude Code resume:** After restarting Shumora, choose Resume Claude Code in a tab created with the built-in Claude Code launcher, or open a regular shell. Shumora saves only the agent kind and session UUID; [Claude Code stores and loads its own conversation](https://code.claude.com/docs/en/how-claude-code-works#work-with-sessions). Nothing is launched or sent to Claude Code automatically.
+- **System Shell & Auto-Detected Harnesses:** Open a standard shell (`CLI`) or launch auto-detected coding harnesses (**Pi, OpenCode, Claude Code, Codex, Antigravity, Aider**) directly from the `+` menu. [Antigravity CLI](https://antigravity.google/docs/cli/tutorial/) is detected as `agy` on your `PATH` or in `~/.local/bin`.
+- **Custom Launcher Profiles:** Define reusable custom executables and arguments and launch them in any pane's working directory.
+- **Structured Agent Activity:** Native terminal activity detection (`working`, `waiting`, `done`, `error`) with unread indicators on hidden tabs.
+
+### Git Review, Themes & Extensibility
+- **Built-in Git Review & Worktrees:** Inspect file diffs, stage/unstage hunks or files, switch branches, open Git worktrees in new terminals, commit, and push. Optionally connect a running local **9router** instance for commit message suggestions.
+- **Themes & Theme Extensions:** Ships with **Catppuccin Latte**, **Tokyo Night**, **Default Terminal**, and **Auto** (system) themes, plus independent terminal typography and palette controls. Install community **UI Theme Extensions** from Library, import theme JSON, or manage themes from the CLI (`shumora theme ...`).
+- **Library & Settings:** Browse CLI packages and themes in Library; manage appearance, terminal typography, keyboard shortcuts, language (**English, Indonesian, Chinese**), diagnostics, tool cache cleanup, and legacy Electron backup imports in Settings.
+
+---
 
 ## Getting Started
 
+### Download a release
+Download the latest release from **[www.shumora.my.id](https://www.shumora.my.id/)** or **[GitHub Releases](https://github.com/adnannpm/Shumora/releases)**. Choose Linux x64 for `x86_64` or Linux ARM64 for `aarch64`; see the [installation instructions](docs/releases.md) and **[Shumora Docs](https://www.shumora.my.id/docs)**.
+
+See the desktop preview notes for [Windows x64](docs/windows-preview.md) and [Apple silicon](docs/macos-preview.md).
+
+### Your first session
+1. **Create a Space:** Click **New Space** in the Spaces sidebar, give it a name, and pick your project's root folder (existing tabs start under **Default**).
+2. **Open terminals:** Click `+` in the tab bar to open **CLI** (system shell), an installed coding harness, or a custom launcher profile. Use the status bar folder button to open a terminal in any other directory.
+3. **Split, zoom, and organize:** Split panes horizontally or vertically, save split geometries as **Layout Presets**, or right-click tabs to rename, duplicate, or move them between Spaces.
+4. **Close vs. Quit (Linux):** Switching Spaces, changing pages, or choosing **Close window** keeps your terminals running. Choose **Quit and stop terminals** when you want to stop all managed PTYs.
+
+---
+
+## Run from Source (Linux)
+
+Requirements: **Node.js 22.19+**, **Rust 1.92+**, a C toolchain, and a Linux desktop session.
+
+On Ubuntu/Debian:
+
 ```bash
-git clone https://github.com/adnannpm/Shumora.git
-cd Shumora
-npm install
+sudo apt install build-essential libgtk-3-dev libwebkit2gtk-4.1-dev libsqlite3-dev libssl-dev xdg-utils
+npm ci
 npm run dev
 ```
 
-The first Pi session uses your home directory, not the application’s source directory. Use the folder selector to change the working directory for subsequent sessions.
+### Architecture & Tech Stack
+- **Desktop & Native Runtime:** Tauri 2, Rust, `portable-pty`, `rusqlite` (SQLite), Unix domain socket PTY owner on Linux
+- **Renderer UI:** React 19, TypeScript, Ghostty Web (`ghostty-web`), WebTUI + Tailwind CSS, Lucide + Nerd Font glyphs
 
-Pi is an external dependency. Shumora does not bundle or automatically install it.
+---
 
-### Configuring the Pi Executable
-
-If Pi is not available on the application’s `PATH`, specify its executable before launching Shumora.
-
-**Linux**
-
-```bash
-PI_EXECUTABLE=/absolute/path/to/pi npm run dev
-```
-
-**Windows PowerShell**
-
-```powershell
-$env:PI_EXECUTABLE = 'C:\path\to\pi.exe'
-npm run dev
-```
-
-On Windows, the launcher supports a native `.exe` or a standard npm installation with `pi.cmd` and `node.exe` available on `PATH`. For a nonstandard npm installation, provide explicit paths:
-
-```powershell
-$env:PI_EXECUTABLE = 'C:\path\to\pi.cmd'
-$env:PI_NODE_EXECUTABLE = 'C:\Program Files\nodejs\node.exe'
-$env:PI_CLI_PATH = 'C:\path\to\node_modules\@earendil-works\pi-coding-agent\dist\cli.js'
-npm run dev
-```
-
-These environment variables must be available when the application launches. Applications opened from a desktop menu may inherit a different `PATH` from your terminal.
-
-## Development and Validation
+## Development & Validation
 
 | Command | Purpose |
 | --- | --- |
-| `npm run dev` | Start the application in development mode |
-| `npm test` | Run backend and UI regression tests |
-| `npm run typecheck` | Check TypeScript types |
-| `npm run build` | Build the main process, preload, and renderer |
-| `node scripts/smoke.mjs` | Run the desktop smoke test against an installed Pi runtime |
-| `npm run pack` | Create an unpacked application directory |
-| `npm run dist` | Build distribution artifacts for the current target platform |
+| `npm run dev` | Build the renderer and launch Shumora in Tauri |
+| `npm test` | Run renderer unit and UI tests (`vitest`) |
+| `cargo test --locked --manifest-path src-tauri/Cargo.toml` | Run Rust backend and runtime tests |
+| `npm run typecheck` | Run TypeScript type checking (`tsc --noEmit`) |
+| `npm run build` | Build the Linux desktop binary with bundled assets |
+| `npm run dist` | Build the optimized Linux release binary |
 
-The desktop smoke test requires a working display, an available Electron binary, and an installed Pi runtime. It checks startup, terminal output, renderer isolation, session creation, layout changes, hidden-session continuity, and process shutdown. It does not submit a model prompt. Playwright may disable the sandbox for its test process; the normal application window is configured with sandboxing enabled.
+See [docs/tauri-preview.md](docs/tauri-preview.md) for desktop/runtime details and [docs/releases.md](docs/releases.md) for the release workflow.
 
-### Verification Status
+---
 
-- **Passed:** Backend/UI regression tests, TypeScript checks, and production build.
-- **Passed:** Browser-rendered workspace fixtures at 1360px and 800px, covering tab groups, both split orientations, pointer resizing, stable terminal mounts, and closing all tabs. These fixtures do not exercise the native Electron confirmation dialog or a live Pi session.
-- **Passed:** Native Electron PTY receiving output from the installed Pi runtime.
-- **Passed:** Linux unpacked packaging and native PTY loading from the packaged application.
-- **Outstanding:** Desktop smoke test, which currently times out during the DevTools connection in the development environment.
-- **Outstanding:** Packaged GUI validation, Linux AppImage validation, and Windows runtime and installer testing.
+## Known Limitations
 
-Passing unit tests and packaging checks does not establish release readiness. Internal design notes and verification artifacts are maintained locally and are not included in this repository.
+- **Desktop targets:** Native releases target Linux x64 and ARM64. Windows x64 and Apple silicon are desktop previews.
+- **Explicit quit / reboot:** Choosing **Quit and stop terminals**, a runtime crash, or a system reboot ends live PTY processes; reopening restores Spaces, layouts, tab titles, and launch folders with fresh shells.
+- **Session & scrollback bounds:** Up to **32 concurrent sessions** are supported, and scrollback replay is bounded to **512,000 UTF-16 code units per session**.
+- **Pane limit:** Each Space supports up to **4 split panes** (not arbitrary freeform docking).
+- **Terminal rendering:** Terminal panes use Ghostty Web; inline terminal images are not supported.
 
-## Release Notes and Publishing
+---
 
-Shumora shows **What's New** once per installed version and lets you reopen it from **Settings → About → Release notes**. Notes are bundled for offline reading. The application and GitHub Release use the same `changelogs/<version>.md` file.
+## Security
 
-Prepare a version explicitly with `npm run release:prepare -- 0.2.0`, finish the notes, and submit the version changes through a PR. After merging to `main`, the repository owner approves the exact version and commit through the **Approve and build release** GitHub Actions workflow. All Linux, Windows, and macOS build jobs must succeed before publication.
+Terminals and CLI tools launched inside Shumora run with your normal OS user permissions, environment, credentials, and filesystem access. Tauri's WebView isolation does **not** sandbox shell commands or coding agents.
 
-**Settings → Updates** supports manual checks, requested downloads, and a confirmed restart/install for packaged Windows NSIS and Linux AppImage installations. Automatic downloads and install-on-exit are disabled. macOS auto-install is unavailable until signing is configured. Installers are initially unsigned, and hosted cross-platform packaging and real version-to-version updating have not been validated by local tests. See [the release guide](docs/releases.md) for approval steps, artifact targets, and failure recovery.
+Review third-party packages, custom launcher profiles, and theme extensions before installing or running them, and inspect diagnostic reports before sharing.
 
-## Packaging
+---
 
-Build output is written to `out/`; packaged artifacts are written to `release/`. Distribution targets are **Linux AppImage**, **Windows NSIS**, and **macOS DMG/ZIP**.
+## Links
 
-Build and validate releases on their target operating systems to ensure native dependencies are compatible. Code signing and production installer polish are not configured yet. Automatic installation is limited to the supported packaged formats described above. Release publication is handled separately by the owner-approved workflow.
-
-## Current Limitations
-
-- Workspace settings, layouts, and session selection are not persisted between application launches.
-- Restarting creates a new Pi process; it does **not** resume the previous conversation.
-- Normal application shutdown stops managed PTYs. There is no background daemon or process persistence after exit.
-- Cleanup of Pi-created child processes after forced termination is not guaranteed. Shumora is not a production process supervisor.
-- Up to 32 open sessions are supported. Stopped sessions retain their tab until closed; closing a tab releases its slot and output buffer. Closing the final tab leaves an empty workspace rather than automatically starting another process.
-- Terminal output replay is limited to 512,000 UTF-16 code units per session. It is not a conversation archive or a complete terminal screen snapshot.
-- A maximum of two tab groups is supported. The divider adjusts between 25% and 75%; arrow keys adjust it in 5% steps, Home/End select the limits, and double-click resets it. Freeform docking and drag-and-drop tab movement are not implemented.
-- The `running` indicator describes process liveness, not whether the AI is actively working.
-- Prompt libraries, model/provider management, native chat views, and inter-agent coordination are not included in this MVP.
-
-## Security Considerations
-
-Pi runs with the current user’s credentials, extensions, tools, and filesystem permissions. Electron renderer isolation does not sandbox the agent’s work or prevent Pi from modifying files.
-
-The application uses an isolated renderer and a restricted preload API. Additional hardening remains necessary before production use, including tightening the production Content Security Policy. Do not treat this MVP as production-hardened software or use it for sensitive work without an independent security review.
+- **Website & Downloads:** https://www.shumora.my.id/
+- **Documentation:** https://www.shumora.my.id/docs
+- **Source & Issues:** https://github.com/adnannpm/Shumora
 
 ## License
 

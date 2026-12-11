@@ -65,15 +65,9 @@ jobs:
           - os: ubuntu-24.04
             platform: linux
             arch: x64
-          - os: windows-2022
-            platform: win
-            arch: x64
-          - os: macos-15
-            platform: mac
+          - os: ubuntu-24.04-arm
+            platform: linux
             arch: arm64
-          - os: macos-15-intel
-            platform: mac
-            arch: x64
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -84,44 +78,63 @@ jobs:
         with:
           node-version: '24'
           cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install Linux Tauri development libraries
+        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev libsqlite3-dev libssl-dev xdg-utils xvfb xauth xdotool python3-xlib python3-pyatspi at-spi2-core openbox wmctrl
+      - name: Verify native Linux architecture and libraries
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          case "$ARCH" in
+            x64) machine=x86_64 ;;
+            arm64) machine=aarch64 ;;
+            *) exit 1 ;;
+          esac
+          test "$(uname -m)" = "$machine"
+          pkg-config --modversion gtk+-3.0 webkit2gtk-4.1
       - run: npm ci
       - run: npm test
-      - run: npm run build
-      - name: Package approved source (unsigned)
+      - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
+      - run: npm run dist
+      - name: Archive the approved Linux build
         env:
-          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-          RELEASE_VERSION: ${{ inputs.version }}
-        shell: bash
+          VERSION: ${{ inputs.version }}
+          PLATFORM: ${{ matrix.platform }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          mkdir -p release/files
+          install -m 755 src-tauri/target/release/shumora-tauri release/files/shumora
+          tar -C release/files -czf "release/Shumora-$VERSION-$PLATFORM-$ARCH.tar.gz" shumora
+      - name: Smoke-test the extracted release archive
+        env:
+          VERSION: ${{ inputs.version }}
+          PLATFORM: ${{ matrix.platform }}
+          ARCH: ${{ matrix.arch }}
+          GDK_BACKEND: x11
+          LIBGL_ALWAYS_SOFTWARE: "1"
+          NO_AT_BRIDGE: "0"
+          WEBKIT_DISABLE_COMPOSITING_MODE: "1"
         run: |
           set -euo pipefail
-          log_file="$(mktemp)"
-          trap 'rm -f "$log_file"' EXIT
-          for attempt in 1 2 3; do
-            if npx --no-install electron-builder --${{ matrix.platform }} --${{ matrix.arch }} --publish never --config.releaseInfo.releaseNotesFile="changelogs/$RELEASE_VERSION.md" 2>&1 | tee "$log_file"; then
-              exit 0
-            else
-              status=$?
-            fi
-            # Retry only the known transient macOS DMG detach failure.
-            # Never detach arbitrary volumes or hide unrelated packaging errors.
-            if [[ "$RUNNER_OS" != 'macOS' ]] || ! grep -Eq 'Unable to detach device cleanly:.*Resource busy' "$log_file" || [[ "$attempt" == '3' ]]; then
-              exit "$status"
-            fi
-            echo "::warning::DMG volume busy; retrying packaging ($attempt/3)."
-            sleep 15
-          done
+          extracted="$(mktemp -d)"
+          trap 'rm -rf "$extracted"' EXIT
+          tar -C "$extracted" -xzf "release/Shumora-$VERSION-$PLATFORM-$ARCH.tar.gz"
+          test -x "$extracted/shumora"
+          case "$ARCH" in
+            x64) machine='Advanced Micro Devices X86-64' ;;
+            arm64) machine='AArch64' ;;
+            *) exit 1 ;;
+          esac
+          LC_ALL=C readelf -h "$extracted/shumora" | grep -F "$machine"
+          dependencies="$(ldd "$extracted/shumora")"
+          printf '%s\n' "$dependencies"
+          if grep -q 'not found' <<< "$dependencies"; then exit 1; fi
+          xvfb-run -a -s "-screen 0 1440x900x24 -nolisten tcp" dbus-run-session -- /usr/bin/python3 scripts/linux-window-reconnect.py "$extracted/shumora"
       - uses: actions/upload-artifact@v4
         with:
           name: release-${{ matrix.platform }}-${{ matrix.arch }}
           if-no-files-found: error
-          path: |
-            release/*.AppImage
-            release/*.exe
-            release/*.dmg
-            release/*.zip
-            release/*.blockmap
-            release/latest.yml
-            release/latest-linux.yml
+          path: release/*.tar.gz
   publish:
     needs: [authorize, build]
     runs-on: ubuntu-latest
@@ -132,11 +145,6 @@ jobs:
         with:
           ref: ${{ needs.authorize.outputs.sha }}
           persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-          cache: npm
-      - run: npm ci --ignore-scripts
       - uses: actions/download-artifact@v4
         with:
           pattern: release-*
@@ -153,15 +161,14 @@ jobs:
           set -euo pipefail
           echo 'Downloaded release assets:'
           ls -lh artifacts/
-          for suffix in linux-x86_64.AppImage win-x64.exe mac-arm64.dmg mac-arm64.zip mac-x64.dmg mac-x64.zip; do
-            asset="artifacts/Shumora-$VERSION-$suffix"
-            test -s "$asset" || { echo "::error::Missing or empty release asset: $asset"; exit 1; }
+          assets=()
+          for arch in x64 arm64; do
+            asset="artifacts/Shumora-$VERSION-linux-$arch.tar.gz"
+            test -s "$asset"
+            test "$(tar -tzf "$asset")" = shumora
+            assets+=("$asset")
           done
-          for metadata in latest.yml latest-linux.yml; do
-            test -s "artifacts/$metadata" || { echo "::error::Missing updater metadata: $metadata"; exit 1; }
-          done
-          node scripts/verify-update-assets.mjs artifacts "$VERSION"
           if gh release view "v$VERSION" --repo "$REPO" >/dev/null 2>&1; then echo 'Release already exists'; exit 1; fi
           if gh api "repos/$REPO/git/ref/tags/v$VERSION" >/dev/null 2>&1; then echo 'Tag already exists'; exit 1; fi
-          gh release create "v$VERSION" artifacts/* --repo "$REPO" --target "$SHA" --draft --title "Shumora $VERSION" --notes-file "changelogs/$VERSION.md"
+          gh release create "v$VERSION" "${assets[@]}" --repo "$REPO" --target "$SHA" --draft --title "Shumora $VERSION" --notes-file "changelogs/$VERSION.md"
           gh release edit "v$VERSION" --repo "$REPO" --draft=false --latest

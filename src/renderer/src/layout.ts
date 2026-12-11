@@ -3,7 +3,7 @@ export type SplitTree = number | { orientation: 'right' | 'down'; ratio: number;
 export interface Layout { groups: TabGroup[]; focused: number; orientation: 'right' | 'down'; tree: SplitTree }
 export const initialLayout: Layout = { groups: [{ ids: [], active: '' }], focused: 0, orientation: 'right', tree: 0 }
 export type LayoutAction =
-  | { type: 'init'; ids: string[] }
+  | { type: 'init'; ids: string[]; saved?: unknown }
   | { type: 'select'; group: number; id: string }
   | { type: 'focus'; group: number }
   | { type: 'add'; group: number; id: string }
@@ -13,6 +13,97 @@ export type LayoutAction =
   | { type: 'move'; group: number }
   | { type: 'drop'; id: string; group: number; before?: string }
   | { type: 'merge' }
+  | { type: 'apply-preset'; tree: SplitTree }
+
+export function readSplitTree(saved: unknown, groupCount?: number): SplitTree | undefined {
+  const leaves = new Set<number>()
+  function read(node: unknown, depth: number): SplitTree | undefined {
+    if (typeof node === 'number') {
+      if (!Number.isInteger(node) || node < 0 || node >= (groupCount ?? 4) || leaves.has(node)) return
+      leaves.add(node)
+      return node
+    }
+    if (!node || typeof node !== 'object' || depth >= 3) return
+    const { orientation, ratio, first, second } = node as Record<string, unknown>
+    if ((orientation !== 'right' && orientation !== 'down') || typeof ratio !== 'number' || !Number.isFinite(ratio) || ratio < 25 || ratio > 75) return
+    const left = read(first, depth + 1)
+    const right = read(second, depth + 1)
+    if (left === undefined || right === undefined) return
+    return { orientation, ratio, first: left, second: right }
+  }
+  const tree = read(saved, 0)
+  return groupCount === undefined || leaves.size === groupCount ? tree : undefined
+}
+
+function paneOrder(tree: SplitTree): number[] {
+  return typeof tree === 'number' ? [tree] : [...paneOrder(tree.first), ...paneOrder(tree.second)]
+}
+
+function applyPreset(state: Layout, tree: SplitTree): Layout {
+  const active = state.groups[state.focused].active
+  if (!active) return state
+  const slotCount = paneOrder(tree).length
+  const groups = paneOrder(state.tree).map(index => state.groups[index])
+  if (groups.length > slotCount) {
+    const last = groups[slotCount - 1]
+    const ids = [last, ...groups.splice(slotCount)].flatMap(group => group.ids)
+    groups[slotCount - 1] = { ids, active: ids.includes(active) ? active : last.active }
+  } else {
+    const currentCount = groups.length
+    for (let index = 0; index < currentCount && groups.length < slotCount; index++) {
+      const group = groups[index]
+      const moved = group.ids.filter(id => id !== group.active).slice(0, slotCount - groups.length)
+      if (!moved.length) continue
+      groups[index] = { ...group, ids: group.ids.filter(id => !moved.includes(id)) }
+      groups.push(...moved.map(id => ({ ids: [id], active: id })))
+    }
+    while (groups.length < slotCount) groups.push({ ids: [], active: '' })
+  }
+
+  // Empty preset slots collapse the same way panes do when their last tab closes.
+  return collapse({
+    groups,
+    focused: groups.findIndex(group => group.active === active),
+    orientation: typeof tree === 'number' ? state.orientation : tree.orientation,
+    tree,
+  })
+}
+
+function hasLayoutShape(saved: unknown): saved is Layout {
+  if (!saved || typeof saved !== 'object') return false
+  const value = saved as Layout
+  if (!Array.isArray(value.groups) || !value.groups.length || value.groups.length > 4 || !Number.isInteger(value.focused) || value.focused < 0 || value.focused >= value.groups.length || !['right', 'down'].includes(value.orientation)) return false
+  return readSplitTree(value.tree, value.groups.length) !== undefined &&
+    value.groups.every(group => group && Array.isArray(group.ids) && group.ids.every(id => typeof id === 'string'))
+}
+
+export function isSavedLayout(saved: unknown, ids = new Set<string>()): saved is Layout {
+  if (!hasLayoutShape(saved)) return false
+  return saved.groups.every(({ ids: groupIds, active }) => {
+    if (!groupIds.length) return saved.groups.length === 1 && active === ''
+    if (!groupIds.includes(active)) return false
+    for (const id of groupIds) {
+      if (!id || ids.has(id)) return false
+      ids.add(id)
+    }
+    return true
+  })
+}
+
+export function restoreLayout(saved: unknown, ids: string[]): Layout {
+  const fallback = { ...initialLayout, groups: [{ ids, active: ids[0] || '' }] }
+  if (!ids.length || !hasLayoutShape(saved)) return fallback
+  const value = saved
+  const seen = new Set<string>()
+  const groups: TabGroup[] = []
+  for (const group of value.groups) {
+    const kept = group.ids.filter(id => { if (!ids.includes(id) || seen.has(id)) return false; seen.add(id); return true })
+    groups.push({ ids: kept, active: kept.includes(group.active) ? group.active : kept[0] || '' })
+  }
+  groups[0].ids.push(...ids.filter(id => !seen.has(id)))
+  if (!groups[0].active) groups[0].active = groups[0].ids[0] || ''
+  return collapse({ groups, focused: value.focused, orientation: value.orientation, tree: value.tree })
+}
 function without(group: TabGroup, id: string): TabGroup {
   const ids = group.ids.filter(i => i !== id)
   return { ids, active: group.active === id ? ids[Math.min(group.ids.indexOf(id), ids.length - 1)] || '' : group.active }
@@ -29,7 +120,8 @@ function collapse(state: Layout): Layout {
 }
 export function layoutReducer(state: Layout, action: LayoutAction): Layout {
   switch (action.type) {
-    case 'init': return { ...initialLayout, groups: [{ ids: action.ids, active: action.ids[0] || '' }] }
+    case 'init': return restoreLayout(action.saved, action.ids)
+    case 'apply-preset': return applyPreset(state, action.tree)
     case 'focus': return state.groups[action.group] ? { ...state, focused: action.group } : state
     case 'select': return state.groups[action.group]?.ids.includes(action.id) ? { ...state, focused: action.group, groups: state.groups.map((g, i) => i === action.group ? { ...g, active: action.id } : g) } : state
     case 'add': {

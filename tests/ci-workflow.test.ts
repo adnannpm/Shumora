@@ -3,17 +3,28 @@ import { expect, it } from 'vitest'
 import { parse } from 'yaml'
 
 const workflow = (name: string) => parse(readFileSync(new URL(`../.github/workflows/${name}.yml`, import.meta.url), 'utf8'))
-it('validates every release platform before merge, including packaging', () => {
+it('validates the same Tauri Linux target that the release workflow builds', () => {
   const ci = workflow('ci')
   const release = workflow('release')
+  expect(ci.jobs.platform.strategy.matrix.include).toEqual([
+    { os: 'ubuntu-24.04', platform: 'linux', arch: 'x64' },
+    { os: 'ubuntu-24.04-arm', platform: 'linux', arch: 'arm64' }
+  ])
   expect(ci.jobs.platform.strategy.matrix.include).toEqual(release.jobs.build.strategy.matrix.include)
   expect(ci.jobs.platform.strategy['fail-fast']).toBe(false)
   const commands = ci.jobs.platform.steps.map((step: { run?: string }) => step.run || '').join('\n')
   expect(commands).toContain('npm ci')
   expect(commands).toContain('npm test')
   expect(commands).toContain('npm run build')
-  expect(commands).toContain('electron-builder --dir')
-  expect(commands).toContain('--publish never')
+  expect(commands).toContain('cargo test --locked --manifest-path src-tauri/Cargo.toml')
+  const releaseCommands = release.jobs.build.steps.map((step: { run?: string }) => step.run || '').join('\n')
+  expect(releaseCommands).toContain('npm run dist')
+  expect(releaseCommands).toContain('src-tauri/target/release/shumora-tauri')
+  for (const steps of [commands, releaseCommands]) {
+    expect(steps).toContain('uname -m')
+    expect(steps).toContain('pkg-config --modversion gtk+-3.0 webkit2gtk-4.1')
+  }
+  expect(commands + releaseCommands).not.toMatch(/electron-builder|electron-vite/)
   expect(ci.jobs.platform.steps.some((step: { 'continue-on-error'?: boolean }) => step['continue-on-error'])).toBe(false)
 })
 it('keeps a stable verify gate that fails if any platform fails or is cancelled', () => {
@@ -21,5 +32,52 @@ it('keeps a stable verify gate that fails if any platform fails or is cancelled'
   expect(gate.needs).toContain('platform')
   expect(gate.if).toBe('always()')
   expect(gate.steps[0].env.RESULT).toBe('${{ needs.platform.result }}')
-  expect(gate.steps[0].run).toContain('test "$RESULT" = success')
+  expect(gate.needs).toContain('windows-preview')
+  expect(gate.steps[0].env.WINDOWS_RESULT).toBe('${{ needs.windows-preview.result }}')
+  expect(gate.needs).toContain('macos-preview')
+  expect(gate.steps[0].env.MACOS_RESULT).toBe('${{ needs.macos-preview.result }}')
+  for (const result of ['RESULT', 'MACOS_RESULT', 'WINDOWS_RESULT']) {
+    expect(gate.steps[0].run).toContain('test "$' + result + '" = success')
+  }
+})
+
+it('qualifies the Windows x64 preview before uploading the package', () => {
+  const job = workflow('ci').jobs['windows-preview']
+  expect(job['runs-on']).toBe('windows-2022')
+  const steps = job.steps.map((step: { run?: string }) => step.run || '').join('\n')
+  expect(steps).toContain('PROCESSOR_ARCHITECTURE')
+  expect(steps).toContain('cargo test --locked')
+  expect(steps).toContain('windows_clipboard_round_trip')
+  expect(steps).toContain('npm run dist')
+  expect(steps).toContain('windows-window-smoke.ps1 -Binary packaged-desktop/shumora-tauri.exe')
+  expect(job.steps.at(-1).with.name).toBe('Shumora-preview-windows-x64')
+
+})
+
+it('qualifies and packages the Apple silicon macOS preview', () => {
+  const job = workflow('ci').jobs['macos-preview']
+  expect(job['runs-on']).toBe('macos-15')
+  const steps = job.steps.map((step: { run?: string }) => step.run || '').join('\n')
+  expect(steps).toContain('test "$(uname -m)" = arm64')
+  expect(steps).toContain('cargo test --locked')
+  expect(steps).toContain('macos_clipboard_round_trip')
+  expect(steps).toContain('npm run dist')
+  expect(steps).toContain('macos-preview-smoke.sh preview/Shumora-preview-macos-arm64.zip')
+  expect(job.steps.at(-1).with.name).toBe('Shumora-preview-macos-arm64')
+})
+
+it('smoke-tests each architecture archive and does not publish a partial release', () => {
+  const release = workflow('release')
+  const build = release.jobs.build.steps
+  const archive = build.find((step: { name?: string }) => step.name === 'Archive the approved Linux build')
+  const smoke = build.find((step: { name?: string }) => step.name === 'Smoke-test the extracted release archive')
+  expect(archive.run).toContain('Shumora-$VERSION-$PLATFORM-$ARCH.tar.gz')
+  expect(smoke.env.ARCH).toBe('${{ matrix.arch }}')
+  expect(smoke.run).toContain('scripts/linux-window-reconnect.py "$extracted/shumora"')
+  expect(build.indexOf(smoke)).toBeLessThan(build.findIndex((step: { uses?: string }) => step.uses?.startsWith('actions/upload-artifact@')))
+  expect(release.jobs.publish.needs).toContain('build')
+  const publish = release.jobs.publish.steps.at(-1).run
+  expect(publish).toContain('for arch in x64 arm64')
+  expect(publish).toContain('test -s "$asset"')
+  expect(publish).toContain('gh release create "v$VERSION" "${assets[@]}"')
 })
