@@ -1,6 +1,6 @@
 # Windows x64 desktop preview
 
-Use Windows 10 (1809+) or Windows 11 on x64, with [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). From a successful Windows CI job, download `Shumora-preview-windows-x64`, extract its ZIP, and run `shumora-tauri.exe`. The preview is unsigned, does not auto-update, and is not a stable release asset.
+Use Windows 10 (1809+) or Windows 11 on x64, with [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). Release assets are published as `Shumora-<version>-windows-x64.zip`; extract it and run `shumora-tauri.exe`. A successful Windows CI job also produces a `Shumora-preview-windows-x64` artifact for testing the current branch. The build is unsigned and does not auto-update.
 
 For a local source build, install Node.js 22.19+, Rust 1.92+ for `x86_64-pc-windows-msvc`, and Microsoft C++ Build Tools with a Windows SDK. In a PowerShell terminal:
 

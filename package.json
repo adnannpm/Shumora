@@ -1,6 +1,6 @@
 {
   "name": "pi-workspace",
-  "version": "1.3.5",
+  "version": "2.0.0",
   "private": true,
   "description": "A Tauri desktop workspace for terminal sessions",
   "scripts": {

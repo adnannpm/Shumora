@@ -56,19 +56,18 @@ jobs:
           node scripts/release-check.mjs
           if gh api "repos/$REPO/git/ref/tags/v$VERSION" >/dev/null 2>&1; then echo 'Tag already exists'; exit 1; fi
           if gh release view "v$VERSION" --repo "$REPO" >/dev/null 2>&1; then echo 'Release already exists'; exit 1; fi
-  build:
+  build-linux:
     needs: authorize
     strategy:
       fail-fast: false
       matrix:
         include:
           - os: ubuntu-24.04
-            platform: linux
             arch: x64
           - os: ubuntu-24.04-arm
-            platform: linux
             arch: arm64
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
@@ -99,16 +98,14 @@ jobs:
       - name: Archive the approved Linux build
         env:
           VERSION: ${{ inputs.version }}
-          PLATFORM: ${{ matrix.platform }}
           ARCH: ${{ matrix.arch }}
         run: |
           mkdir -p release/files
           install -m 755 src-tauri/target/release/shumora-tauri release/files/shumora
-          tar -C release/files -czf "release/Shumora-$VERSION-$PLATFORM-$ARCH.tar.gz" shumora
+          tar -C release/files -czf "release/Shumora-$VERSION-linux-$ARCH.tar.gz" shumora
       - name: Smoke-test the extracted release archive
         env:
           VERSION: ${{ inputs.version }}
-          PLATFORM: ${{ matrix.platform }}
           ARCH: ${{ matrix.arch }}
           GDK_BACKEND: x11
           LIBGL_ALWAYS_SOFTWARE: "1"
@@ -118,7 +115,7 @@ jobs:
           set -euo pipefail
           extracted="$(mktemp -d)"
           trap 'rm -rf "$extracted"' EXIT
-          tar -C "$extracted" -xzf "release/Shumora-$VERSION-$PLATFORM-$ARCH.tar.gz"
+          tar -C "$extracted" -xzf "release/Shumora-$VERSION-linux-$ARCH.tar.gz"
           test -x "$extracted/shumora"
           case "$ARCH" in
             x64) machine='Advanced Micro Devices X86-64' ;;
@@ -132,11 +129,127 @@ jobs:
           xvfb-run -a -s "-screen 0 1440x900x24 -nolisten tcp" dbus-run-session -- /usr/bin/python3 scripts/linux-window-reconnect.py "$extracted/shumora"
       - uses: actions/upload-artifact@v4
         with:
-          name: release-${{ matrix.platform }}-${{ matrix.arch }}
+          name: release-linux-${{ matrix.arch }}
           if-no-files-found: error
           path: release/*.tar.gz
+  build-windows:
+    needs: authorize
+    runs-on: windows-2022
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.authorize.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Check Windows x64 and the native WebView prerequisite
+        shell: powershell
+        run: |
+          if ($env:PROCESSOR_ARCHITECTURE -ne 'AMD64') { throw 'Expected an x64 Windows runner' }
+          $runtime = '{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+          $keys = @(
+            "HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\$runtime",
+            "HKCU:\SOFTWARE\Microsoft\EdgeUpdate\Clients\$runtime"
+          )
+          $versions = foreach ($key in $keys) {
+            (Get-ItemProperty -Path $key -Name pv -ErrorAction SilentlyContinue).pv
+          }
+          if (!($versions | Where-Object { $_ -and $_ -ne '0.0.0.0' })) {
+            throw 'Microsoft Edge WebView2 runtime is missing'
+          }
+      - run: npm ci
+      - run: npm test
+      - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
+      - run: npm run dist
+      - name: Archive the approved Windows build
+        shell: powershell
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          if (!(Test-Path src-tauri/target/release/shumora-tauri.exe)) { throw 'Windows binary is missing' }
+          New-Item -ItemType Directory -Force release | Out-Null
+          Compress-Archive -Path src-tauri/target/release/shumora-tauri.exe -DestinationPath "release/Shumora-$env:VERSION-windows-x64.zip"
+      - name: Smoke-test the extracted Windows archive
+        shell: powershell
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $extracted = Join-Path $env:RUNNER_TEMP 'verified-windows'
+          Remove-Item -Recurse -Force $extracted -ErrorAction SilentlyContinue
+          Expand-Archive "release/Shumora-$env:VERSION-windows-x64.zip" -DestinationPath $extracted
+          $binary = Join-Path $extracted 'shumora-tauri.exe'
+          if (!(Test-Path $binary)) { throw 'Archive does not contain shumora-tauri.exe' }
+          $bytes = [System.IO.File]::ReadAllBytes($binary)
+          $peOffset = [System.BitConverter]::ToInt32($bytes, 0x3C)
+          $machine = [System.BitConverter]::ToUInt16($bytes, $peOffset + 4)
+          if ($machine -ne 0x8664) { throw ('Unexpected PE machine type 0x{0:X4}' -f $machine) }
+          scripts/windows-window-smoke.ps1 -Binary $binary
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-windows-x64
+          if-no-files-found: error
+          path: release/*.zip
+  build-macos:
+    needs: authorize
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            arch: arm64
+          - os: macos-15-intel
+            arch: x64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '13.0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.authorize.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Verify the native macOS runner
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          case "$ARCH" in
+            arm64) test "$(uname -m)" = arm64 ;;
+            x64) test "$(uname -m)" = x86_64 ;;
+            *) exit 1 ;;
+          esac
+      - run: npm ci
+      - run: npm test
+      - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
+      - run: npm run dist
+      - name: Verify the native desktop pasteboard
+        run: cargo test --locked --manifest-path src-tauri/Cargo.toml --release --features custom-protocol --bin shumora-tauri macos_clipboard_round_trip -- --ignored
+      - name: Bundle the approved macOS build
+        env:
+          VERSION: ${{ inputs.version }}
+          ARCH: ${{ matrix.arch }}
+        run: bash scripts/macos-release-bundle.sh "$ARCH" "release/Shumora-$VERSION-macos-$ARCH.zip"
+      - name: Smoke-test the extracted macOS archive
+        env:
+          VERSION: ${{ inputs.version }}
+          ARCH: ${{ matrix.arch }}
+        run: bash scripts/macos-preview-smoke.sh "release/Shumora-$VERSION-macos-$ARCH.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-macos-${{ matrix.arch }}
+          if-no-files-found: error
+          path: release/*.zip
   publish:
-    needs: [authorize, build]
+    needs: [authorize, build-linux, build-windows, build-macos]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -166,6 +279,17 @@ jobs:
             asset="artifacts/Shumora-$VERSION-linux-$arch.tar.gz"
             test -s "$asset"
             test "$(tar -tzf "$asset")" = shumora
+            assets+=("$asset")
+          done
+          for target in windows-x64 macos-arm64 macos-x64; do
+            asset="artifacts/Shumora-$VERSION-$target.zip"
+            test -s "$asset"
+            if [[ "$target" == windows-* ]]; then
+              unzip -Z1 "$asset" | grep -Fx 'shumora-tauri.exe' >/dev/null
+            else
+              unzip -Z1 "$asset" | grep -Fx 'Shumora.app/Contents/MacOS/shumora-tauri' >/dev/null
+              unzip -Z1 "$asset" | grep -Fx 'Shumora.app/Contents/Info.plist' >/dev/null
+            fi
             assets+=("$asset")
           done
           if gh release view "v$VERSION" --repo "$REPO" >/dev/null 2>&1; then echo 'Release already exists'; exit 1; fi

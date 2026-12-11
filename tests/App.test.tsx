@@ -298,10 +298,18 @@ it('offers the detected Antigravity launcher and launches it in the selected dir
   await screen.findByRole('tab', { name: 'Pi 1' })
   vi.mocked(api.creationFolder).mockResolvedValue('/workspace/selected group')
   vi.mocked(window.terminalAgent!.status).mockResolvedValue({ active: 'pi', canChange: true, installed: { pi: false, opencode: false }, launchers: ['antigravity'] })
-  fireEvent.click(screen.getByRole('button', { name: 'New session options in group 1' }))
-  const antigravity = await screen.findByRole('menuitem', { name: 'Antigravity' })
+  // The launcher menu mounts asynchronously; scope the query to this trigger's
+  // menu so parallel test load cannot make an unrelated menu or a late mount win.
+  const trigger = screen.getByRole('button', { name: 'New session options in group 1' })
+  fireEvent.click(trigger)
+  const menu = await waitFor(() => {
+    const element = document.getElementById(trigger.getAttribute('data-controls') ?? trigger.getAttribute('aria-controls') ?? '')
+    expect(element?.getAttribute('data-state')).toBe('open')
+    return element!
+  }, { timeout: 5000 })
+  const antigravity = await within(menu).findByRole('menuitem', { name: 'Antigravity' }, { timeout: 5000 })
   expect(antigravity.querySelector('[data-harness="antigravity"]')?.getAttribute('aria-hidden')).toBe('true')
-  expect(screen.queryByRole('menuitem', { name: 'Gemini CLI' })).toBeNull()
+  expect(within(menu).queryByRole('menuitem', { name: 'Gemini CLI' })).toBeNull()
   await selectMenuItem(antigravity)
   await waitFor(() => expect(api.create).toHaveBeenCalledExactlyOnceWith('/workspace/selected group', 'antigravity'))
 })

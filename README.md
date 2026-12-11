@@ -56,9 +56,9 @@ Shumora runs real terminals on your machine. It does **not** replace your shell 
 In **Library → Themes**, choose **Import TOML**, or run `shumora theme install ./shumora-theme.toml`. Activate the theme after installing it. GitHub packages use `shumora-theme.toml` by default; the registry index may be JSON, but it must point to `.toml` theme manifests. Older JSON themes are not loaded or deleted. Convert their contents to TOML using the example above, then reimport them.
 
 ### Download a release
-Download the latest release from **[www.shumora.my.id](https://www.shumora.my.id/)** or **[GitHub Releases](https://github.com/adnannpm/Shumora/releases)**. Choose Linux x64 for `x86_64` or Linux ARM64 for `aarch64`; see the [installation instructions](docs/releases.md) and **[Shumora Docs](https://www.shumora.my.id/docs)**.
+Download the latest release from **[www.shumora.my.id](https://www.shumora.my.id/)** or **[GitHub Releases](https://github.com/adnannpm/Shumora/releases)**. Assets are published for Linux x64, Linux ARM64, Windows x64, macOS Apple silicon, and macOS Intel; see the [installation instructions](docs/releases.md) and **[Shumora Docs](https://www.shumora.my.id/docs)**.
 
-See the desktop preview notes for [Windows x64](docs/windows-preview.md) and [Apple silicon](docs/macos-preview.md).
+Windows builds need the Microsoft Edge WebView2 runtime. macOS builds require macOS 13 or newer and use an ad-hoc signature. See the [Windows](docs/windows-preview.md) and [macOS](docs/macos-preview.md) notes for platform-specific behavior.
 
 ### Your first session
 1. **Create a Space:** Click **New Space** in the Spaces sidebar, give it a name, and pick your project's root folder (existing tabs start under **Default**).
@@ -103,7 +103,8 @@ See [docs/tauri-preview.md](docs/tauri-preview.md) for desktop/runtime details a
 
 ## Known Limitations
 
-- **Desktop targets:** Native releases target Linux x64 and ARM64. Windows x64 and Apple silicon are desktop previews.
+- **Desktop targets:** Releases publish Linux x64 and ARM64 plus Windows x64 and macOS builds for Apple silicon and Intel. Windows and macOS use the in-process desktop lifecycle, so only Linux keeps sessions alive across a window close.
+- **Unsigned builds:** Windows executables are unsigned and macOS bundles are ad-hoc signed only; neither platform has notarization, an installer, or automatic updates.
 - **Explicit quit / reboot:** Choosing **Quit and stop terminals**, a runtime crash, or a system reboot ends live PTY processes; reopening restores Spaces, layouts, tab titles, and launch folders with fresh shells.
 - **Session & scrollback bounds:** Up to **32 concurrent sessions** are supported, and scrollback replay is bounded to **512,000 UTF-16 code units per session**.
 - **Pane limit:** Each Space supports up to **4 split panes** (not arbitrary freeform docking).
