@@ -231,12 +231,11 @@ pub fn valid_git_ref(reference: &str) -> bool {
         && !reference.ends_with(".lock")
 }
 
-pub fn valid_manifest_path(path: &str) -> bool {
+fn valid_repo_path(path: &str) -> bool {
     if path.is_empty()
         || path.len() > 200
         || path.starts_with('/')
         || path.contains('\\')
-        || !path.ends_with(".json")
         || path.chars().any(char::is_control)
     {
         return false;
@@ -248,6 +247,21 @@ pub fn valid_manifest_path(path: &str) -> bool {
                 .chars()
                 .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
     })
+}
+
+pub fn valid_manifest_path(path: &str) -> bool {
+    is_toml_path(Path::new(path)) && valid_repo_path(path)
+}
+
+fn is_toml_path(path: &Path) -> bool {
+    path.extension() == Some(OsStr::new("toml"))
+}
+
+fn local_theme_target(path: PathBuf) -> Result<InstallTarget, String> {
+    if !is_toml_path(&path) {
+        return Err("Choose a .toml theme file.".into());
+    }
+    Ok(InstallTarget::LocalFile(path))
 }
 
 fn validate_colors(colors: &ThemeColors) -> Result<(), String> {
@@ -282,7 +296,7 @@ pub fn parse_theme(raw: &str) -> Result<ThemeManifest, String> {
         return Err("Theme file exceeds the 64 KiB limit".into());
     }
     let manifest: ThemeManifest =
-        serde_json::from_str(raw).map_err(|e| format!("Invalid theme JSON: {e}"))?;
+        toml::from_str(raw).map_err(|e| format!("Invalid theme TOML: {e}"))?;
     if manifest.schema != THEME_SCHEMA {
         return Err(format!("Unsupported theme schema '{}'", manifest.schema));
     }
@@ -309,7 +323,7 @@ pub fn parse_registry(raw: &str) -> Result<ThemeRegistry, String> {
     if raw.len() > MAX_REGISTRY_BYTES {
         return Err("Theme registry exceeds the size limit".into());
     }
-    let registry: ThemeRegistry =
+    let mut registry: ThemeRegistry =
         serde_json::from_str(raw).map_err(|e| format!("Invalid theme registry JSON: {e}"))?;
     if registry.schema != REGISTRY_SCHEMA {
         return Err(format!(
@@ -317,6 +331,10 @@ pub fn parse_registry(raw: &str) -> Result<ThemeRegistry, String> {
             registry.schema
         ));
     }
+    // Older indexes can still list JSON packages; do not offer them for installation.
+    registry.themes.retain(|entry| {
+        !entry.manifest.ends_with(".json") || !valid_repo_path(&entry.manifest)
+    });
     for entry in &registry.themes {
         if !valid_theme_id(&entry.id) {
             return Err(format!("Registry contains invalid theme id '{}'", entry.id));
@@ -388,7 +406,7 @@ pub fn registry_url() -> Result<Url, String> {
     match raw {
         None => Url::parse(DEFAULT_REGISTRY_URL).map_err(|e| e.to_string()),
         Some(value) if valid_repository(&value) => {
-            github_raw_url(&value, "main", "registry.json")
+            github_file_url(&value, "main", "registry.json")
         }
         Some(value) => {
             let url = Url::parse(&value).map_err(|_| "Invalid SHUMORA_THEME_REGISTRY URL")?;
@@ -407,14 +425,21 @@ pub fn registry_url() -> Result<Url, String> {
 }
 
 pub fn github_raw_url(repository: &str, reference: &str, manifest: &str) -> Result<Url, String> {
+    if !valid_manifest_path(manifest) {
+        return Err(format!("Expected a .toml manifest path, got '{manifest}'"));
+    }
+    github_file_url(repository, reference, manifest)
+}
+
+fn github_file_url(repository: &str, reference: &str, manifest: &str) -> Result<Url, String> {
     if !valid_repository(repository) {
         return Err(format!("Invalid GitHub repository '{repository}'"));
     }
     if !valid_git_ref(reference) {
         return Err(format!("Invalid git ref '{reference}'"));
     }
-    if !valid_manifest_path(manifest) {
-        return Err(format!("Invalid manifest path '{manifest}'"));
+    if !valid_repo_path(manifest) {
+        return Err(format!("Invalid repository path '{manifest}'"));
     }
     let (owner, repo) = repository.split_once('/').unwrap();
     let mut url = Url::parse("https://raw.githubusercontent.com/").unwrap();
@@ -436,19 +461,19 @@ pub fn github_raw_url(repository: &str, reference: &str, manifest: &str) -> Resu
 pub fn parse_install_target(raw: &str) -> Result<InstallTarget, String> {
     let spec = raw.trim();
     if spec.is_empty() {
-        return Err("Provide a theme package name, GitHub repository, or local .json file".into());
+        return Err("Provide a theme package name, GitHub repository, or local .toml file".into());
     }
-    if spec.starts_with('/') || spec.starts_with("./") || spec.starts_with("../") {
-        return Ok(InstallTarget::LocalFile(PathBuf::from(spec)));
+    if Path::new(spec).is_absolute() || spec.starts_with("./") || spec.starts_with("../") {
+        return local_theme_target(PathBuf::from(spec));
     }
     if let Some(rest) = spec.strip_prefix("~/") {
         let home = env::var_os("HOME")
             .map(PathBuf::from)
             .ok_or("HOME environment variable is not set")?;
-        return Ok(InstallTarget::LocalFile(home.join(rest)));
+        return local_theme_target(home.join(rest));
     }
-    if spec.ends_with(".json") && !spec.contains(':') && !spec.starts_with("github:") && !spec.starts_with("https://") {
-        return Ok(InstallTarget::LocalFile(PathBuf::from(spec)));
+    if !spec.contains(':') && (spec.ends_with(".toml") || spec.ends_with(".json")) {
+        return local_theme_target(PathBuf::from(spec));
     }
 
     let cleaned = spec
@@ -458,7 +483,7 @@ pub fn parse_install_target(raw: &str) -> Result<InstallTarget, String> {
     if cleaned.contains('/') {
         let (repo_and_ref, manifest) = match cleaned.split_once(':') {
             Some((left, right)) => (left, right),
-            None => (cleaned, "shumora-theme.json"),
+            None => (cleaned, "shumora-theme.toml"),
         };
         let (repo, reference) = match repo_and_ref.split_once('@') {
             Some((left, right)) => (left, right),
@@ -485,7 +510,7 @@ pub fn parse_install_target(raw: &str) -> Result<InstallTarget, String> {
         return Ok(InstallTarget::RegistryId(spec.to_owned()));
     }
     Err(format!(
-        "Invalid theme package '{spec}'. Use a theme id (e.g. cherry-blossom-dark), owner/repo, or path to a .json file."
+        "Invalid theme package '{spec}'. Use a theme id (e.g. cherry-blossom-dark), owner/repo, or path to a .toml file."
     ))
 }
 
@@ -496,7 +521,7 @@ pub fn list_installed(dir: &Path) -> Result<Vec<ThemeManifest>, String> {
     let entries = fs::read_dir(dir).map_err(|e| format!("Could not read themes directory: {e}"))?;
     let mut themes = Vec::new();
     for entry in entries.flatten() {
-        let path = entry.path().join("theme.json");
+        let path = entry.path().join("theme.toml");
         if !path.is_file() {
             continue;
         }
@@ -511,6 +536,9 @@ pub fn list_installed(dir: &Path) -> Result<Vec<ThemeManifest>, String> {
 }
 
 pub fn read_theme_file(path: &Path) -> Result<ThemeManifest, String> {
+    if !is_toml_path(path) {
+        return Err("Choose a .toml theme file.".into());
+    }
     let meta = fs::metadata(path).map_err(|e| format!("Could not read theme file: {e}"))?;
     if !meta.is_file() {
         return Err("Theme path is not a regular file".into());
@@ -541,11 +569,11 @@ pub fn save_theme(dir: &Path, theme: &ThemeManifest) -> Result<ThemeManifest, St
     let target_dir = dir.join(&theme.id);
     fs::create_dir_all(&target_dir)
         .map_err(|e| format!("Could not create theme directory: {e}"))?;
-    let serialized = serde_json::to_string_pretty(theme)
+    let serialized = toml::to_string_pretty(theme)
         .map_err(|e| format!("Could not serialize theme: {e}"))?;
-    let temp = target_dir.join("theme.json.tmp");
-    let final_path = target_dir.join("theme.json");
-    fs::write(&temp, format!("{serialized}\n"))
+    let temp = target_dir.join("theme.toml.tmp");
+    let final_path = target_dir.join("theme.toml");
+    fs::write(&temp, serialized)
         .map_err(|e| format!("Could not write theme file: {e}"))?;
     fs::rename(&temp, &final_path)
         .map_err(|e| format!("Could not finalize theme file: {e}"))?;
@@ -581,7 +609,7 @@ where
     match items[0].as_str() {
         "install" => {
             let target = extract_package_arg(&items[1..])?
-                .ok_or("Usage: shumora install --package <name|owner/repo|./theme.json>")?;
+                .ok_or("Usage: shumora install --package <name|owner/repo|./theme.toml>")?;
             Ok(Some(CliCommand::Install(target)))
         }
         "remove" | "uninstall" => {
@@ -615,7 +643,7 @@ fn extract_package_arg(rest: &[String]) -> Result<Option<String>, String> {
 pub fn cli_help() -> &'static str {
     "Shumora CLI — Theme extension manager\n\n\
 Usage:\n\
-  shumora install --package <name|owner/repo|./theme.json>   Install a UI theme extension\n\
+  shumora install --package <name|owner/repo|./theme.toml>   Install a UI theme extension\n\
   shumora remove --package <theme-id>                        Remove an installed theme\n\
   shumora list                                               List installed themes\n\
   shumora help                                               Show this help message\n\n\
@@ -798,57 +826,55 @@ pub mod remote {
 mod tests {
     use super::*;
 
-    fn sample_theme_json() -> &'static str {
-        r##"{
-          "schema": "shumora-theme/v1",
-          "id": "cherry-blossom-dark",
-          "name": "Cherry Blossom Dark",
-          "version": "1.0.0",
-          "author": "nescryo",
-          "description": "Soft Yozakura twilight plum palette with cherry blossom pink accents for Shumora.",
-          "mode": "dark",
-          "colors": {
-            "surface": "#1d161b",
-            "sidebar": "#161015",
-            "canvas": "#271e25",
-            "line": "#433340",
-            "text": "#f6ecf0",
-            "muted": "#bfa8b4",
-            "accent": "#f29cb8",
-            "accentContrast": "#1d161b",
-            "focus": "#f7b7cd",
-            "selected": "#3a2835",
-            "selectedText": "#fceef3",
-            "danger": "#f2798f",
-            "success": "#8fd1a6",
-            "warning": "#f0c47a"
-          }
-        }"##
+    const SAMPLE_TOML: &str = include_str!("../../docs/examples/shumora-theme.toml");
+
+    #[test]
+    fn only_installs_and_loads_toml_theme_files() {
+        let dir = env::temp_dir().join(format!("shumora-theme-format-{}", uuid::Uuid::new_v4()));
+        fs::create_dir(&dir).unwrap();
+        let installed = dir.join("installed");
+        let source = dir.join("custom.toml");
+        fs::write(&source, SAMPLE_TOML).unwrap();
+        let theme = install_from_file(&installed, &source).expect("install a TOML theme");
+        let stored = installed.join(&theme.id).join("theme.toml");
+        assert_eq!(read_theme_file(&stored).unwrap(), theme);
+        let legacy_dir = installed.join("legacy");
+        fs::create_dir(&legacy_dir).unwrap();
+        let legacy = legacy_dir.join("theme.json");
+        let json = serde_json::to_string(&theme).unwrap();
+        fs::write(&legacy, &json).unwrap();
+        assert_eq!(list_installed(&installed).unwrap(), vec![theme]);
+        assert_eq!(fs::read_to_string(legacy).unwrap(), json);
+        let wrong_extension = dir.join("custom.json");
+        fs::write(&wrong_extension, SAMPLE_TOML).unwrap();
+        assert!(install_from_file(&installed, &wrong_extension).is_err());
+        fs::write(&source, json).unwrap();
+        assert!(install_from_file(&installed, &source).is_err());
+        assert!(parse_install_target("./custom.json").is_err());
+        assert!(parse_install_target("owner/repo@main:theme.json").is_err());
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
     fn parses_valid_theme_and_rejects_malicious_inputs() {
-        let parsed = parse_theme(sample_theme_json()).expect("valid theme");
+        let parsed = parse_theme(SAMPLE_TOML).expect("valid theme");
         assert_eq!(parsed.id, "cherry-blossom-dark");
         assert_eq!(parsed.mode, ThemeMode::Dark);
 
         // Reject CSS injection / invalid color
-        let bad_color = sample_theme_json().replace("#f29cb8", "url(https://evil.example)");
+        let bad_color = SAMPLE_TOML.replace("#f29cb8", "url(https://evil.example)");
         assert!(parse_theme(&bad_color).is_err());
 
         // Reject unknown field
-        let extra_field = sample_theme_json().replace(
-            r#""mode": "dark","#,
-            r#""mode": "dark", "customCss": "body { display: none }","#,
-        );
+        let extra_field = format!("customCss = \"body {{ display: none }}\"\n{SAMPLE_TOML}");
         assert!(parse_theme(&extra_field).is_err());
 
         // Reject reserved id
-        let reserved = sample_theme_json().replace("cherry-blossom-dark", "dark");
+        let reserved = SAMPLE_TOML.replace("cherry-blossom-dark", "dark");
         assert!(parse_theme(&reserved).is_err());
 
         // Reject path traversal id
-        let traversal = sample_theme_json().replace("cherry-blossom-dark", "../evil");
+        let traversal = SAMPLE_TOML.replace("cherry-blossom-dark", "../evil");
         assert!(parse_theme(&traversal).is_err());
     }
 
@@ -863,36 +889,55 @@ mod tests {
             InstallTarget::GitHub {
                 repository: "nescryo/shumora-theme-cherry-blossom".into(),
                 reference: "main".into(),
-                manifest: "shumora-theme.json".into(),
+                manifest: "shumora-theme.toml".into(),
             }
         );
         assert_eq!(
             parse_install_target(
-                "nescryo/shumora-theme-cherry-blossom@v1.0.0:themes/cherry-blossom-light.json"
+                "nescryo/shumora-theme-cherry-blossom@v1.0.0:themes/cherry-blossom-light.toml"
             )
             .unwrap(),
             InstallTarget::GitHub {
                 repository: "nescryo/shumora-theme-cherry-blossom".into(),
                 reference: "v1.0.0".into(),
-                manifest: "themes/cherry-blossom-light.json".into(),
+                manifest: "themes/cherry-blossom-light.toml".into(),
             }
         );
         assert_eq!(
-            parse_install_target("./my-theme.json").unwrap(),
-            InstallTarget::LocalFile(PathBuf::from("./my-theme.json"))
+            parse_install_target("./my-theme.toml").unwrap(),
+            InstallTarget::LocalFile(PathBuf::from("./my-theme.toml"))
         );
 
         let url = github_raw_url(
             "nescryo/shumora-theme-cherry-blossom",
             "v1.0.0",
-            "themes/cherry-blossom-dark.json",
+            "themes/cherry-blossom-dark.toml",
         )
         .unwrap();
         assert_eq!(
             url.as_str(),
-            "https://raw.githubusercontent.com/nescryo/shumora-theme-cherry-blossom/v1.0.0/themes/cherry-blossom-dark.json"
+            "https://raw.githubusercontent.com/nescryo/shumora-theme-cherry-blossom/v1.0.0/themes/cherry-blossom-dark.toml"
         );
-        assert!(github_raw_url("nescryo/repo", "v1.0.0", "../secret.json").is_err());
+        assert!(github_raw_url("nescryo/repo", "v1.0.0", "../secret.toml").is_err());
+    }
+
+    #[test]
+    fn json_index_keeps_toml_manifests_and_omits_legacy_packages() {
+        let entry = |id, manifest| serde_json::json!({
+            "id": id, "name": id, "mode": "dark", "version": "1.0.0", "author": "Shumora",
+            "repository": "owner/repo", "ref": "main", "manifest": manifest,
+            "preview": {"surface":"#101010", "sidebar":"#101010", "canvas":"#101010", "accent":"#ffffff", "text":"#ffffff"}
+        });
+        let index = |themes| serde_json::json!({"schema": REGISTRY_SCHEMA, "themes": themes}).to_string();
+        let parsed = parse_registry(&index(vec![
+            entry("legacy", "themes/legacy.json"),
+            entry("current", "themes/current.toml"),
+        ])).unwrap();
+        assert_eq!(parsed.themes.len(), 1);
+        assert_eq!(parsed.themes[0].id, "current");
+        assert!(parse_registry(&index(vec![entry("invalid", "../legacy.json")])).is_err());
+        assert!(github_raw_url("owner/repo", "main", "theme.json").is_err());
+        assert_eq!(github_file_url("owner/repo", "main", "registry.json").unwrap().path(), "/owner/repo/main/registry.json");
     }
 
     #[test]
@@ -933,7 +978,7 @@ mod tests {
     #[test]
     fn saves_lists_and_removes_themes_on_disk() {
         let dir = env::temp_dir().join(format!("shumora-themes-test-{}", uuid::Uuid::new_v4()));
-        let theme = parse_theme(sample_theme_json()).unwrap();
+        let theme = parse_theme(SAMPLE_TOML).unwrap();
         save_theme(&dir, &theme).unwrap();
 
         let listed = list_installed(&dir).unwrap();

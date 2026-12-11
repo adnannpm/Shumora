@@ -48,13 +48,13 @@ it('maps theme extension commands to Tauri IPC handlers', async () => {
   await themes.catalog()
   await themes.list()
   await themes.install('cherry-blossom-dark')
-  await themes.importJson('{"schema":"shumora-theme/v1"}')
+  await themes.importToml('schema = "shumora-theme/v1"')
   await themes.remove('cherry-blossom-dark')
   expect(invoke.mock.calls).toEqual([
     ['theme_catalog'],
     ['theme_list'],
     ['theme_install', { spec: 'cherry-blossom-dark' }],
-    ['theme_import_json', { raw: '{"schema":"shumora-theme/v1"}' }],
+    ['theme_import_toml', { raw: 'schema = "shumora-theme/v1"' }],
     ['theme_remove', { id: 'cherry-blossom-dark' }]
   ])
 })

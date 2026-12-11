@@ -3,6 +3,7 @@
 @import "tailwindcss";
 @import "@webtui/css/base.css";
 @import "@webtui/css/components/separator.css";
+@import "@webtui/css/utils/box.css";
 @import "@webtui/theme-catppuccin";
 @import "@fontsource-variable/geist-mono";
 @import "@fontsource-variable/jetbrains-mono";

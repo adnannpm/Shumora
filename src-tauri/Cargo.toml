@@ -23,6 +23,7 @@ reqwest = { version = "0.13", default-features = false, features = ["json", "nat
 rusqlite = "0.37"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+toml = "1"
 uuid = { version = "1", features = ["v4"] }
 tauri = { version = "=2.12.6", optional = true }
 arboard = { version = "3.7", default-features = false, optional = true }

@@ -24,7 +24,7 @@ interface AppearanceContextValue {
   selectCustomTheme: (id: string | null) => void
   refreshThemes: () => Promise<ThemeManifest[]>
   installTheme: (spec: string) => Promise<ThemeManifest>
-  importThemeJson: (raw: string) => Promise<ThemeManifest>
+  importThemeToml: (raw: string) => Promise<ThemeManifest>
   removeTheme: (id: string) => Promise<void>
 }
 
@@ -124,9 +124,9 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
     return installed
   }, [refreshThemes])
 
-  const importThemeJson = useCallback(async (raw: string) => {
+  const importThemeToml = useCallback(async (raw: string) => {
     if (!window.themes) throw new Error('Theme extensions are not available in this environment.')
-    const installed = await window.themes.importJson(raw)
+    const installed = await window.themes.importToml(raw)
     await refreshThemes()
     return installed
   }, [refreshThemes])
@@ -194,7 +194,7 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
         selectCustomTheme,
         refreshThemes,
         installTheme,
-        importThemeJson,
+        importThemeToml,
         removeTheme
       }}
     >

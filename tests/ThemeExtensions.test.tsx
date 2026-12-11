@@ -72,7 +72,7 @@ const sampleRegistry: ThemeRegistry = {
       description: cherryDark.description,
       repository: 'nescryo/shumora-theme-cherry-blossom',
       ref: 'v1.0.0',
-      manifest: 'themes/cherry-blossom-dark.json',
+      manifest: 'themes/cherry-blossom-dark.toml',
       tags: ['sakura', 'cherry-blossom', 'dark'],
       preview: {
         surface: cherryDark.colors.surface,
@@ -92,7 +92,7 @@ const sampleRegistry: ThemeRegistry = {
       description: cherryLight.description,
       repository: 'nescryo/shumora-theme-cherry-blossom',
       ref: 'v1.0.0',
-      manifest: 'themes/cherry-blossom-light.json',
+      manifest: 'themes/cherry-blossom-light.toml',
       tags: ['sakura', 'cherry-blossom', 'light'],
       preview: {
         surface: cherryLight.colors.surface,
@@ -138,7 +138,7 @@ it('browses registry, installs without applying globally, activates, and rolls b
       installed = [...installed.filter(item => item.id !== target.id), target]
       return target
     }),
-    importJson: vi.fn(async () => cherryDark),
+    importToml: vi.fn(async () => cherryDark),
     remove: vi.fn(async (id: string) => {
       installed = installed.filter(item => item.id !== id)
       return true
@@ -182,12 +182,37 @@ it('browses registry, installs without applying globally, activates, and rolls b
   expect(document.documentElement.style.getPropertyValue('--accent')).toBe('')
 })
 
+it('imports only TOML files from the theme picker', async () => {
+  const importTheme = vi.fn(async (_raw: string) => cherryDark)
+  window.themes = {
+    catalog: vi.fn(async () => ({ ...sampleRegistry, themes: [] })),
+    list: vi.fn(async () => []),
+    install: vi.fn(async () => cherryDark),
+    importToml: importTheme,
+    remove: vi.fn(async () => true)
+  }
+  render(<Provider><Library /></Provider>)
+  fireEvent.click(screen.getByRole('tab', { name: 'Themes' }))
+  const picker = await screen.findByLabelText<HTMLInputElement>('Import theme TOML')
+  expect(picker.accept).toBe('.toml')
+  const raw = 'schema = "shumora-theme/v1"'
+  const read = vi.fn(async () => raw)
+  fireEvent.change(picker, { target: { files: [{ name: 'legacy.json', size: raw.length, text: read }] } })
+  expect(await screen.findByText('Choose a .toml theme file.')).toBeTruthy()
+  expect(read).not.toHaveBeenCalled()
+  expect(importTheme).not.toHaveBeenCalled()
+  fireEvent.change(picker, { target: { files: [{ name: 'custom.toml', size: raw.length, text: read }] } })
+  expect(await screen.findByText(/Imported theme: Cherry Blossom Dark/)).toBeTruthy()
+  expect(importTheme).toHaveBeenCalledWith(raw)
+  expect(document.documentElement.dataset.customTheme).toBeUndefined()
+})
+
 it('shows installed theme extensions in Settings and clears overrides when choosing built-in theme', async () => {
   window.themes = {
     catalog: vi.fn(async () => sampleRegistry),
     list: vi.fn(async () => [cherryLight]),
     install: vi.fn(async () => cherryLight),
-    importJson: vi.fn(async () => cherryLight),
+    importToml: vi.fn(async () => cherryLight),
     remove: vi.fn(async () => true)
   }
 

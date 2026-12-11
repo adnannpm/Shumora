@@ -62,7 +62,7 @@ export interface ThemeExtensionsAPI {
   catalog(): Promise<ThemeRegistry>
   list(): Promise<ThemeManifest[]>
   install(spec: string): Promise<ThemeManifest>
-  importJson(raw: string): Promise<ThemeManifest>
+  importToml(raw: string): Promise<ThemeManifest>
   remove(id: string): Promise<boolean>
 }
 

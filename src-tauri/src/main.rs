@@ -683,7 +683,7 @@ async fn theme_install(state: State<'_, Desktop>, spec: String) -> Result<ThemeM
     themes::remote::install(&state.theme_client, &themes::themes_dir(), &spec).await
 }
 #[tauri::command]
-fn theme_import_json(raw: String) -> Result<ThemeManifest, String> {
+fn theme_import_toml(raw: String) -> Result<ThemeManifest, String> {
     let manifest = themes::parse_theme(&raw)?;
     themes::save_theme(&themes::themes_dir(), &manifest)
 }
@@ -1355,7 +1355,7 @@ fn main() {
             theme_catalog,
             theme_list,
             theme_install,
-            theme_import_json,
+            theme_import_toml,
             theme_remove,
             workspace_folder,
             workspace_open,

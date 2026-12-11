@@ -44,12 +44,16 @@ Shumora runs real terminals on your machine. It does **not** replace your shell 
 
 ### Git Review, Themes & Extensibility
 - **Built-in Git Review & Worktrees:** Inspect file diffs, stage/unstage hunks or files, switch branches, open Git worktrees in new terminals, commit, and push. Optionally connect a running local **9router** instance for commit message suggestions.
-- **Themes & Theme Extensions:** Ships with **Catppuccin Latte**, **Tokyo Night**, **Default Terminal**, and **Auto** (system) themes, plus independent terminal typography and palette controls. Install community **UI Theme Extensions** from Library, import theme JSON, or manage themes from the CLI (`shumora theme ...`).
+- **Themes & Theme Extensions:** Ships with **Catppuccin Latte**, **Tokyo Night**, **Default Terminal**, and **Auto** (system) themes, plus independent terminal typography and palette controls. Install community **UI Theme Extensions** from Library, import a [local `.toml` theme](docs/examples/shumora-theme.toml), or manage themes from the CLI (`shumora theme ...`).
 - **Library & Settings:** Browse CLI packages and themes in Library; manage appearance, terminal typography, keyboard shortcuts, language (**English, Indonesian, Chinese**), diagnostics, tool cache cleanup, and legacy Electron backup imports in Settings.
 
 ---
 
 ## Getting Started
+
+### Install a custom theme
+
+In **Library → Themes**, choose **Import TOML**, or run `shumora theme install ./shumora-theme.toml`. Activate the theme after installing it. GitHub packages use `shumora-theme.toml` by default; the registry index may be JSON, but it must point to `.toml` theme manifests. Older JSON themes are not loaded or deleted. Convert their contents to TOML using the example above, then reimport them.
 
 ### Download a release
 Download the latest release from **[www.shumora.my.id](https://www.shumora.my.id/)** or **[GitHub Releases](https://github.com/adnannpm/Shumora/releases)**. Choose Linux x64 for `x86_64` or Linux ARM64 for `aarch64`; see the [installation instructions](docs/releases.md) and **[Shumora Docs](https://www.shumora.my.id/docs)**.

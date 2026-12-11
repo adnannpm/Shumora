@@ -5,8 +5,6 @@ import { useAppearance } from './Appearance'
 import { useLanguage } from './Language'
 import type { ThemeManifest, ThemeRegistryEntry } from '../../shared/themes'
 
-const MAX_IMPORT_BYTES = 64 * 1024
-
 function ThemeSwatchPreview({
   surface,
   sidebar,
@@ -63,7 +61,7 @@ export function ThemeExtensions() {
     selectCustomTheme,
     refreshThemes,
     installTheme,
-    importThemeJson,
+    importThemeToml,
     removeTheme
   } = useAppearance()
 
@@ -72,10 +70,10 @@ export function ThemeExtensions() {
   const [catalogError, setCatalogError] = useState('')
   const [search, setSearch] = useState('')
   const [modeFilter, setModeFilter] = useState<'all' | 'dark' | 'light'>('all')
+  const fileInput = useRef<HTMLInputElement>(null)
   const [packageInput, setPackageInput] = useState('')
   const [busyId, setBusyId] = useState<string | null>(null)
   const [feedback, setFeedback] = useState<{ text: string; error?: boolean } | null>(null)
-  const fileInputRef = useRef<HTMLInputElement>(null)
 
   const loadCatalog = useCallback(async () => {
     if (!window.themes) return
@@ -135,19 +133,18 @@ export function ThemeExtensions() {
     await handleInstall(packageInput, '__direct__')
   }
 
-  async function handleFileImport(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0]
-    event.target.value = ''
+  async function handleImport(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.currentTarget.files?.[0]
+    event.currentTarget.value = ''
     if (!file) return
     setBusyId('__import__')
     setFeedback(null)
     try {
-      if (file.size > MAX_IMPORT_BYTES) {
-        throw new Error(t('Theme file exceeds the 64 KiB limit.'))
-      }
-      const raw = await file.text()
-      const installed = await importThemeJson(raw)
+      if (!file.name.endsWith('.toml')) throw new Error(t('Choose a .toml theme file.'))
+      if (file.size > 64 * 1024) throw new Error(t('Theme file exceeds the 64 KiB limit.'))
+      const installed = await importThemeToml(await file.text())
       setFeedback({ text: `${t('Imported theme')}: ${installed.name} (v${installed.version}).` })
+      await loadCatalog()
     } catch (error) {
       setFeedback({ text: error instanceof Error ? error.message : String(error), error: true })
     } finally {
@@ -178,27 +175,17 @@ export function ThemeExtensions() {
             {t('Theme extensions')}
           </h2>
           <p className="text-sm text-[var(--muted)]">
-            {t('Browse UI themes from the Shumora registry, install by package name or GitHub repo, or import a local JSON theme.')}
+            {t('Browse UI themes from the Shumora registry, install by package name or GitHub repo, or import a local TOML theme.')}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept=".json,application/json"
-            aria-label={t('Import theme JSON')}
-            className="hidden"
-            onChange={event => void handleFileImport(event)}
-          />
-          <Button
-            size="sm"
-            variant="outline"
-            loading={busyId === '__import__'}
-            onClick={() => fileInputRef.current?.click()}
-          >
+          <input ref={fileInput} type="file" accept=".toml" aria-label={t('Import theme TOML')} hidden
+            onChange={event => void handleImport(event)} />
+          <button type="button" box-="round" shear-="both" className="inline-flex min-h-9 items-center gap-2 px-3! text-sm text-[var(--text)] [--box-border-width:1px] before:h-full! before:w-full! hover:bg-[var(--focus-bg)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--focus)] disabled:opacity-50"
+            disabled={busyId !== null} aria-busy={busyId === '__import__'} onClick={() => fileInput.current?.click()}>
             <Upload size={14} aria-hidden="true" />
-            {t('Import JSON')}
-          </Button>
+            {t('Import TOML')}
+          </button>
           <Button
             size="sm"
             variant="outline"

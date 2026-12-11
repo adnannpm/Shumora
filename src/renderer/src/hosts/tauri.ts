@@ -10,7 +10,7 @@ export function createTauriThemes(call: typeof invoke): ThemeExtensionsAPI {
     catalog: () => call('theme_catalog'),
     list: () => call('theme_list'),
     install: spec => call('theme_install', { spec }),
-    importJson: raw => call('theme_import_json', { raw }),
+    importToml: raw => call('theme_import_toml', { raw }),
     remove: id => call('theme_remove', { id })
   }
 }
