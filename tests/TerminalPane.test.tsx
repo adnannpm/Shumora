@@ -49,8 +49,8 @@ class MockTerminal {
     this.buffer.active.viewportY = this.getScrollbackLength() - viewport
   }
 }
+vi.mock('../src/renderer/src/ghostty-instance', () => ({ createGhosttyInstance: ghostty.init }))
 vi.mock('ghostty-web', () => ({
-  Ghostty: { load: ghostty.init },
   Terminal: MockTerminal,
   FitAddon: class {
     private pane!: MockTerminal
