@@ -14,7 +14,7 @@ Shumora is a **desktop terminal workspace** built with **Tauri, Rust, React, Typ
 - Arrange up to **four resizable split panes** per Space, zoom any pane temporarily, and save reusable **layout presets**.
 - Keep terminal sessions **alive across window closes on Linux** via a detached per-profile PTY runtime.
 - Review changes, manage branches/worktrees, commit, and push from the built-in **Git Review** panel.
-- Launch plain system shells, custom launcher profiles, or any installed **AI coding CLI** (**Pi, OpenCode, Claude Code, Codex, Gemini CLI, Aider**) from one launcher.
+- Launch plain system shells, custom launcher profiles, or any installed **AI coding CLI** (**Pi, OpenCode, Claude Code, Codex, Antigravity, Aider**) from one launcher.
 
 Shumora runs real terminals on your machine. It does **not** replace your shell or CLI tools, bundle an AI model, or require any AI provider subscription—AI coding harnesses and 9router are completely optional.
 
@@ -36,7 +36,7 @@ Shumora runs real terminals on your machine. It does **not** replace your shell 
 - **Automatic Workspace Recovery:** Shumora stores bounded layout snapshots (up to 5 snapshots) so if a saved workspace file is ever corrupted, you can restore the latest backup or reset cleanly without losing control.
 
 ### Flexible Launchers & Agent Activity
-- **System Shell & Auto-Detected Harnesses:** Open a standard shell (`CLI`) or launch auto-detected coding harnesses (**Pi, OpenCode, Claude Code, Codex, Gemini CLI, Aider**) directly from the `+` menu.
+- **System Shell & Auto-Detected Harnesses:** Open a standard shell (`CLI`) or launch auto-detected coding harnesses (**Pi, OpenCode, Claude Code, Codex, Antigravity, Aider**) directly from the `+` menu. [Antigravity CLI](https://antigravity.google/docs/cli/tutorial/) is detected as `agy` on your `PATH` or in `~/.local/bin`.
 - **Custom Launcher Profiles:** Define reusable custom executables and arguments and launch them in any pane's working directory.
 - **Structured Agent Activity:** Native terminal activity detection (`working`, `waiting`, `done`, `error`) with unread indicators on hidden tabs.
 
@@ -52,7 +52,7 @@ Shumora runs real terminals on your machine. It does **not** replace your shell 
 ### Download a release
 Download the latest release from **[www.shumora.my.id](https://www.shumora.my.id/)** or **[GitHub Releases](https://github.com/adnannpm/Shumora/releases)**. Choose Linux x64 for `x86_64` or Linux ARM64 for `aarch64`; see the [installation instructions](docs/releases.md) and **[Shumora Docs](https://www.shumora.my.id/docs)**.
 
-For Windows x64, see the [desktop preview notes](docs/windows-preview.md).
+See the desktop preview notes for [Windows x64](docs/windows-preview.md) and [Apple silicon](docs/macos-preview.md).
 
 ### Your first session
 1. **Create a Space:** Click **New Space** in the Spaces sidebar, give it a name, and pick your project's root folder (existing tabs start under **Default**).
@@ -97,7 +97,7 @@ See [docs/tauri-preview.md](docs/tauri-preview.md) for desktop/runtime details a
 
 ## Known Limitations
 
-- **Desktop targets:** Native releases target Linux x64 and ARM64. Windows x64 is a desktop preview.
+- **Desktop targets:** Native releases target Linux x64 and ARM64. Windows x64 and Apple silicon are desktop previews.
 - **Explicit quit / reboot:** Choosing **Quit and stop terminals**, a runtime crash, or a system reboot ends live PTY processes; reopening restores Spaces, layouts, tab titles, and launch folders with fresh shells.
 - **Session & scrollback bounds:** Up to **32 concurrent sessions** are supported, and scrollback replay is bounded to **512,000 UTF-16 code units per session**.
 - **Pane limit:** Each Space supports up to **4 split panes** (not arbitrary freeform docking).

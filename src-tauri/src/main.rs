@@ -179,7 +179,11 @@ fn locate_executable(name: &str) -> Option<PathBuf> {
         home.join(".opencode/bin"),
         home.join(".cargo/bin"),
     ];
-    env::split_paths(&env::var_os("PATH").unwrap_or_default())
+    #[cfg(target_os = "macos")]
+    let path = shumora_tauri::platform_path::macos_path();
+    #[cfg(not(target_os = "macos"))]
+    let path = env::var_os("PATH").unwrap_or_default();
+    env::split_paths(&path)
         .chain(fallback)
         .filter(|dir| dir.is_absolute())
         .find_map(|dir| {
@@ -215,11 +219,13 @@ fn resolve_profile_executable(executable: &str) -> Result<PathBuf, String> {
 fn terminal_environment(command: &mut CommandBuilder) {
     command.env("TERM", "xterm-256color");
     command.env("COLORTERM", "truecolor");
+    #[cfg(target_os = "macos")]
+    command.env("PATH", shumora_tauri::platform_path::macos_path());
     #[cfg(unix)]
     if let Ok(exe) = env::current_exe() {
         let bin_dir = themes::cli_bin_dir();
         if themes::ensure_cli_shim(&bin_dir, &exe).is_ok() {
-            let path = themes::prepend_path(env::var_os("PATH").as_deref(), &bin_dir);
+            let path = themes::prepend_path(command.get_env("PATH"), &bin_dir);
             command.env("PATH", path);
         }
     }
@@ -699,6 +705,26 @@ async fn choose_folder(default_path: Option<PathBuf>) -> Result<Option<PathBuf>,
     })
     .await
     .map_err(|e| e.to_string())
+}
+#[tauri::command]
+async fn export_workspace_preferences(json: String) -> Result<bool, String> {
+    if json.len() > 16 * 1024 {
+        return Err("Workspace preference file is too large".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(path) = rfd::FileDialog::new()
+            .set_title("Export workspace preferences")
+            .set_file_name("shumora-preferences.json")
+            .add_filter("JSON", &["json"])
+            .save_file()
+        else {
+            return Ok(false);
+        };
+        std::fs::write(path, json).map_err(|_| "Could not write the preference file".to_string())?;
+        Ok(true)
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 #[tauri::command]
 async fn import_electron_tabs(app: tauri::AppHandle) -> Result<Option<usize>, String> {
@@ -1265,6 +1291,7 @@ fn main() {
             choose_folder,
             session_list,
             import_electron_tabs,
+            export_workspace_preferences,
             session_subscribe,
             session_creation_folder,
             session_create,
@@ -1295,6 +1322,25 @@ fn main() {
         ])
         .run(tauri::generate_context!())
         .expect("run Shumora");
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod macos_tests {
+    use super::*;
+
+    #[test]
+    #[ignore = "requires an actual macOS desktop pasteboard"]
+    fn macos_clipboard_round_trip() {
+        let entry = Mutex::new(None);
+        let previous = clipboard(&entry, arboard::Clipboard::get_text).ok();
+        let marker = "Shumora pasteboard ✓";
+        clipboard(&entry, |clipboard| clipboard.set_text(marker)).unwrap();
+        let actual = clipboard(&entry, arboard::Clipboard::get_text).unwrap();
+        if let Some(previous) = previous {
+            clipboard(&entry, |clipboard| clipboard.set_text(previous)).unwrap();
+        }
+        assert_eq!(actual, marker);
+    }
 }
 
 #[cfg(all(test, windows))]

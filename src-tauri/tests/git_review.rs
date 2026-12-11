@@ -145,7 +145,7 @@ fn creates_independent_worktree_and_preserves_conflicts() {
     assert!(add("main", None, dest).is_err());
     assert!(add("-invalid", Some("HEAD"), dest).is_err());
     assert!(add("task", Some("HEAD"), "../relative").is_err());
-    assert!(add("task", Some("HEAD"), dest).is_ok());
+    add("task", Some("HEAD"), dest).expect("create worktree with a literal path containing spaces");
     assert_eq!(status(&target).unwrap()["branch"], "task");
     assert_eq!(status(&repo).unwrap()["branch"], "main");
     assert_eq!(fs::read(repo.join("dirty")).unwrap(), b"keep");

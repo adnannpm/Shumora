@@ -4,6 +4,8 @@ pub mod commit_message;
 pub mod diagnostics;
 pub mod git_review;
 pub mod packages;
+#[cfg(any(target_os = "macos", all(unix, test)))]
+pub mod platform_path;
 pub mod preferences;
 #[cfg(feature = "desktop")]
 pub mod router;

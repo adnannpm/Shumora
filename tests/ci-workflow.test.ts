@@ -34,7 +34,11 @@ it('keeps a stable verify gate that fails if any platform fails or is cancelled'
   expect(gate.steps[0].env.RESULT).toBe('${{ needs.platform.result }}')
   expect(gate.needs).toContain('windows-preview')
   expect(gate.steps[0].env.WINDOWS_RESULT).toBe('${{ needs.windows-preview.result }}')
-  expect(gate.steps[0].run).toContain('test "$RESULT" = success && test "$WINDOWS_RESULT" = success')
+  expect(gate.needs).toContain('macos-preview')
+  expect(gate.steps[0].env.MACOS_RESULT).toBe('${{ needs.macos-preview.result }}')
+  for (const result of ['RESULT', 'MACOS_RESULT', 'WINDOWS_RESULT']) {
+    expect(gate.steps[0].run).toContain('test "$' + result + '" = success')
+  }
 })
 
 it('qualifies the Windows x64 preview before uploading the package', () => {
@@ -47,6 +51,19 @@ it('qualifies the Windows x64 preview before uploading the package', () => {
   expect(steps).toContain('npm run dist')
   expect(steps).toContain('windows-window-smoke.ps1 -Binary packaged-desktop/shumora-tauri.exe')
   expect(job.steps.at(-1).with.name).toBe('Shumora-preview-windows-x64')
+
+})
+
+it('qualifies and packages the Apple silicon macOS preview', () => {
+  const job = workflow('ci').jobs['macos-preview']
+  expect(job['runs-on']).toBe('macos-15')
+  const steps = job.steps.map((step: { run?: string }) => step.run || '').join('\n')
+  expect(steps).toContain('test "$(uname -m)" = arm64')
+  expect(steps).toContain('cargo test --locked')
+  expect(steps).toContain('macos_clipboard_round_trip')
+  expect(steps).toContain('npm run dist')
+  expect(steps).toContain('macos-preview-smoke.sh preview/Shumora-preview-macos-arm64.zip')
+  expect(job.steps.at(-1).with.name).toBe('Shumora-preview-macos-arm64')
 })
 
 it('smoke-tests each architecture archive and does not publish a partial release', () => {

@@ -639,7 +639,7 @@ h1 { margin: 0; font-size: 16px; font-weight: 650; letter-spacing: -.3px; }
 .launcher-menu [data-part="item"] .harness-icon { width: 16px; height: 16px; margin: 0; justify-self: center; }
 .launcher-menu .nerd-symbol { font-size: 15px; line-height: 16px; }
 .launcher-menu [data-harness="claude"] { color: var(--warning); }
-.launcher-menu [data-harness="codex"], .launcher-menu [data-harness="gemini"] { color: var(--accent); }
+.launcher-menu [data-harness="codex"], .launcher-menu [data-harness="antigravity"] { color: var(--accent); }
 .launcher-menu [data-harness="aider"] { color: var(--success); }
 .session-tablist { display: flex; flex: 0 1 auto; max-width: 100%; align-items: stretch; min-width: 0; overflow: hidden; }
 .session-tab { position: relative; display: flex; align-items: stretch; flex: 0 1 170px; width: 170px; min-width: 0; overflow: hidden; container-type: inline-size; border-right: 1px solid var(--line); color: var(--muted); }

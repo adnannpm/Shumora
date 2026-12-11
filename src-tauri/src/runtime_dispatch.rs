@@ -84,12 +84,13 @@ pub(crate) fn dispatch(
             command.args(&args);
             command.env("TERM", "xterm-256color");
             command.env("COLORTERM", "truecolor");
+            #[cfg(target_os = "macos")]
+            command.env("PATH", crate::platform_path::macos_path());
             #[cfg(unix)]
             if let Ok(exe) = std::env::current_exe() {
                 let bin_dir = crate::themes::cli_bin_dir();
                 if crate::themes::ensure_cli_shim(&bin_dir, &exe).is_ok() {
-                    let path =
-                        crate::themes::prepend_path(std::env::var_os("PATH").as_deref(), &bin_dir);
+                    let path = crate::themes::prepend_path(command.get_env("PATH"), &bin_dir);
                     command.env("PATH", path);
                 }
             }
