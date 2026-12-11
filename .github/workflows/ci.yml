@@ -21,6 +21,9 @@ jobs:
           - os: ubuntu-24.04
             platform: linux
             arch: x64
+          - os: ubuntu-24.04-arm
+            platform: linux
+            arch: arm64
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -33,6 +36,17 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: Install Linux Tauri development libraries
         run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev libsqlite3-dev libssl-dev xdg-utils xvfb xauth xdotool python3-xlib python3-pyatspi at-spi2-core openbox wmctrl
+      - name: Verify native Linux architecture and libraries
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          case "$ARCH" in
+            x64) machine=x86_64 ;;
+            arm64) machine=aarch64 ;;
+            *) exit 1 ;;
+          esac
+          test "$(uname -m)" = "$machine"
+          pkg-config --modversion gtk+-3.0 webkit2gtk-4.1
       - run: npm ci
       - run: npm test
       - run: cargo test --locked --manifest-path src-tauri/Cargo.toml

@@ -38,6 +38,44 @@ fn names_new_shell_tabs_new_cli() {
 }
 
 #[test]
+fn antigravity_starts_an_agy_stub_in_the_requested_directory() {
+    let agent = Agent::Antigravity;
+    assert!(Agent::HARNESSES.contains(&agent));
+    assert_eq!(agent.executable(), "agy");
+    assert!(
+        !Agent::HARNESSES
+            .iter()
+            .any(|agent| agent.executable() == "gemini")
+    );
+    assert_eq!(serde_json::to_string(&agent).unwrap(), "\"antigravity\"");
+
+    let cwd = std::env::temp_dir().join(format!("shumora agy {}", Uuid::new_v4()));
+    fs::create_dir(&cwd).unwrap();
+    let cwd = cwd.canonicalize().unwrap();
+    let stub = cwd.join("agy");
+    fs::write(&stub, "#!/bin/sh\nprintf 'agy from %s' \"$PWD\"\n").unwrap();
+    fs::set_permissions(&stub, fs::Permissions::from_mode(0o700)).unwrap();
+    let sessions = Sessions::new(
+        |agent, cwd| {
+            let mut command = CommandBuilder::new(cwd.join(agent.executable()));
+            command.cwd(cwd);
+            Ok(command)
+        },
+        512_000,
+    );
+    let events = sessions.subscribe();
+    let session = sessions.create(&cwd, agent).unwrap();
+    assert_eq!(session.agent, agent);
+    assert_eq!(session.name, "Antigravity 1");
+    finished(&events);
+    assert_eq!(
+        sessions.snapshot(&session.id).unwrap().output,
+        format!("agy from {}", cwd.display()),
+    );
+    fs::remove_dir_all(cwd).unwrap();
+}
+
+#[test]
 fn custom_pty_uses_literal_arguments_and_group_directory_and_restores_as_a_shell() {
     let cwd = std::env::temp_dir().join(format!("shumora profile {}", Uuid::new_v4()));
     fs::create_dir(&cwd).unwrap();

@@ -118,7 +118,13 @@ fn active_job_survives_window_process_exit_and_reattaches() {
             .stdin(Stdio::from(OwnedFd::from(client)))
             .spawn()
             .unwrap();
-        let quit = serve_window(&mut owner, &profile, &sessions).unwrap();
+        let quit = serve_window(
+            &mut owner,
+            &profile,
+            &sessions,
+            &Mutex::new(OutputArchive::open(&profile)),
+        )
+        .unwrap();
         assert_eq!(quit, phase == "second");
         if quit {
             write_frame(&mut owner, &Ok::<(), String>(()), MAX_RESPONSE).unwrap();
@@ -134,4 +140,127 @@ fn active_job_survives_window_process_exit_and_reattaches() {
         }
     }
     fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn restart_keeps_old_output_separate_and_matches_only_the_saved_pane() {
+    let dir = env::temp_dir().join(format!("shumora-replay-{}", Uuid::new_v4()));
+    fs::create_dir(&dir).unwrap();
+    let profile = dir.join("workspace-terminals.json");
+    let open_sessions = || {
+        Sessions::new(
+            |_, cwd| {
+                let mut shell = CommandBuilder::new("/bin/sh");
+                shell.cwd(cwd);
+                Ok(shell)
+            },
+            1024,
+        )
+    };
+    let archive = Mutex::new(OutputArchive::open(&profile));
+    let sessions = open_sessions();
+    let call = |request| dispatch(&sessions, &profile, &archive, request).unwrap();
+    call(Request::ConfigureOutput(OutputSettings {
+        enabled: true,
+        limit_kib: 32,
+    }));
+    let first: Session =
+        serde_json::from_value(call(Request::Create(dir.clone(), Agent::Shell))).unwrap();
+    let second: Session =
+        serde_json::from_value(call(Request::Create(dir.clone(), Agent::Shell))).unwrap();
+    call(Request::Input(
+        first.id.clone(),
+        "printf '%s\\n' PANE-ONE-MARKER\n".into(),
+    ));
+    call(Request::Input(
+        second.id.clone(),
+        "printf '%s\\n' PANE-TWO-MARKER\n".into(),
+    ));
+    wait_for(|| {
+        sessions
+            .saved_output()
+            .get(&first.id)
+            .is_some_and(|output| output.contains("PANE-ONE-MARKER"))
+            && sessions
+                .saved_output()
+                .get(&second.id)
+                .is_some_and(|output| output.contains("PANE-TWO-MARKER"))
+    });
+    assert_eq!(call(Request::PreviousOutput(first.id.clone())), Value::Null);
+    call(Request::Quit);
+
+    let restored = open_sessions();
+    let archive = Mutex::new(OutputArchive::open(&profile));
+    restored.set_saved_output_limit(archive.lock().unwrap().settings().bytes(), false);
+    let call = |request| dispatch(&restored, &profile, &archive, request).unwrap();
+    call(Request::Open);
+    let saved = call(Request::PreviousOutput(first.id.clone()));
+    let saved = saved.as_str().unwrap();
+    assert!(saved.contains("PANE-ONE-MARKER"));
+    assert!(!saved.contains("PANE-TWO-MARKER"));
+    assert!(
+        call(Request::PreviousOutput(second.id))
+            .as_str()
+            .unwrap()
+            .contains("PANE-TWO-MARKER")
+    );
+    assert!(
+        !restored
+            .snapshot(&first.id)
+            .unwrap()
+            .output
+            .contains("PANE-ONE-MARKER")
+    );
+    call(Request::ClearSavedOutput);
+    assert_eq!(call(Request::PreviousOutput(first.id)), Value::Null);
+    call(Request::Quit);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn saved_output_capability_probe_keeps_older_runtime_connected() {
+    let (desktop, mut owner) = UnixStream::pair().unwrap();
+    let server = thread::spawn(move || {
+        let _events = receive_events_socket(&owner).unwrap();
+        assert!(matches!(
+            read_frame::<Request>(&mut owner, MAX_REQUEST).unwrap(),
+            Request::Open
+        ));
+        write_frame(&mut owner, &Ok::<(), String>(()), MAX_RESPONSE).unwrap();
+        assert!(
+            matches!(read_frame::<Request>(&mut owner, MAX_REQUEST).unwrap(), Request::Cwd(id) if id.is_empty())
+        );
+        // Older owners use the ordinary unknown-session response and stay connected.
+        write_frame(
+            &mut owner,
+            &Err::<(), String>("Unknown session".into()),
+            MAX_RESPONSE,
+        )
+        .unwrap();
+        assert!(matches!(
+            read_frame::<Request>(&mut owner, MAX_REQUEST).unwrap(),
+            Request::List
+        ));
+        write_frame(
+            &mut owner,
+            &Ok::<Vec<Session>, String>(Vec::new()),
+            MAX_RESPONSE,
+        )
+        .unwrap();
+    });
+    let runtime = Runtime::attach(
+        Path::new("/tmp/workspace-terminals.json"),
+        desktop,
+        File::open("/tmp").unwrap(),
+        |_| {},
+    )
+    .unwrap();
+    assert!(!runtime.supports_saved_output());
+    assert!(
+        runtime
+            .call::<OutputSettings>(Request::OutputSettings)
+            .is_err()
+    );
+    assert!(runtime.list().unwrap().is_empty());
+    server.join().unwrap();
 }
