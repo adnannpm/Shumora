@@ -504,6 +504,9 @@ pub fn create_worktree(
             "Destination already exists and may contain changes. Choose a new folder.".into(),
         );
     }
+    // Git for Windows cannot append .git to the verbatim prefix returned by canonicalize.
+    #[cfg(windows)]
+    let path = dunce::simplified(&path);
     let target = path.to_str().ok_or("Invalid destination")?;
     let reference = format!("refs/heads/{branch}");
     let exists = git(dir, &["show-ref", "--verify", "--quiet", &reference], 4096)?.code == 0;

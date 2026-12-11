@@ -92,9 +92,56 @@ jobs:
           name: Shumora-preview-macos-arm64
           path: preview/Shumora-preview-macos-arm64.zip
           if-no-files-found: error
+  windows-preview:
+    name: Validate Windows desktop (x64)
+    runs-on: windows-2022
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Check Windows x64 and the native WebView prerequisite
+        shell: powershell
+        run: |
+          if ($env:PROCESSOR_ARCHITECTURE -ne 'AMD64') { throw 'Expected an x64 Windows runner' }
+          $runtime = '{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+          $keys = @(
+            "HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\$runtime",
+            "HKCU:\SOFTWARE\Microsoft\EdgeUpdate\Clients\$runtime"
+          )
+          $versions = foreach ($key in $keys) {
+            (Get-ItemProperty -Path $key -Name pv -ErrorAction SilentlyContinue).pv
+          }
+          if (!($versions | Where-Object { $_ -and $_ -ne '0.0.0.0' })) {
+            throw 'Microsoft Edge WebView2 runtime is missing'
+          }
+      - run: npm ci
+      - run: npm test
+      - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
+      - run: npm run dist
+      - name: Verify Windows app origin and desktop clipboard
+        run: |
+          cargo test --locked --manifest-path src-tauri/Cargo.toml --release --features custom-protocol --bin shumora-tauri accepts_only_the_windows_app_origin
+          cargo test --locked --manifest-path src-tauri/Cargo.toml --release --features custom-protocol --bin shumora-tauri windows_clipboard_round_trip -- --ignored
+      - name: Package and smoke-test the Windows preview
+        shell: powershell
+        run: |
+          Compress-Archive -Path src-tauri/target/release/shumora-tauri.exe -DestinationPath Shumora-preview-windows-x64.zip
+          Expand-Archive Shumora-preview-windows-x64.zip -DestinationPath packaged-desktop
+          scripts/windows-window-smoke.ps1 -Binary packaged-desktop/shumora-tauri.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Shumora-preview-windows-x64
+          path: Shumora-preview-windows-x64.zip
+          if-no-files-found: error
   # Preserve the required check name while aggregating all release platforms.
   verify:
-    needs: [platform, macos-preview]
+    needs: [platform, macos-preview, windows-preview]
     if: always()
     runs-on: ubuntu-24.04
     steps:
@@ -102,4 +149,5 @@ jobs:
         env:
           RESULT: ${{ needs.platform.result }}
           MACOS_RESULT: ${{ needs.macos-preview.result }}
-        run: test "$RESULT" = success && test "$MACOS_RESULT" = success
+          WINDOWS_RESULT: ${{ needs.windows-preview.result }}
+        run: test "$WINDOWS_RESULT" = success && test "$RESULT" = success && test "$MACOS_RESULT" = success

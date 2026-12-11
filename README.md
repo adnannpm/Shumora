@@ -54,7 +54,7 @@ Shumora runs real terminals on your machine. It does **not** replace your shell 
 ### Download a release
 Download the latest release from **[www.shumora.my.id](https://www.shumora.my.id/)** or **[GitHub Releases](https://github.com/adnannpm/Shumora/releases)**. Choose Linux x64 for `x86_64` or Linux ARM64 for `aarch64`; see the [installation instructions](docs/releases.md) and **[Shumora Docs](https://www.shumora.my.id/docs)**.
 
-For Apple silicon, see the [macOS desktop preview notes](docs/macos-preview.md).
+See the desktop preview notes for [Windows x64](docs/windows-preview.md) and [Apple silicon](docs/macos-preview.md).
 
 ### Your first session
 1. **Create a Space:** Click **New Space** in the Spaces sidebar, give it a name, and pick your project's root folder (existing tabs start under **Default**).
@@ -99,7 +99,7 @@ See [docs/tauri-preview.md](docs/tauri-preview.md) for desktop/runtime details a
 
 ## Known Limitations
 
-- **Desktop targets:** Native releases target Linux x64 and ARM64. Apple silicon is a desktop preview.
+- **Desktop targets:** Native releases target Linux x64 and ARM64. Windows x64 and Apple silicon are desktop previews.
 - **Explicit quit / reboot:** Choosing **Quit and stop terminals**, a runtime crash, or a system reboot ends live PTY processes; reopening restores Spaces, layouts, tab titles, and launch folders with fresh shells.
 - **Session & scrollback bounds:** Up to **32 concurrent sessions** are supported, and scrollback replay is bounded to **512,000 UTF-16 code units per session**.
 - **Pane limit:** Each Space supports up to **4 split panes** (not arbitrary freeform docking).

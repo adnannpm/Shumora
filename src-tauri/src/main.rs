@@ -1417,3 +1417,35 @@ mod macos_tests {
         assert_eq!(actual, marker);
     }
 }
+
+#[cfg(all(test, windows))]
+mod windows_tests {
+    use super::*;
+
+    #[test]
+    #[ignore = "requires a real Windows desktop clipboard"]
+    fn windows_clipboard_round_trip() {
+        let entry = Mutex::new(None);
+        let previous = clipboard(&entry, arboard::Clipboard::get_text).ok();
+        let marker = "Shumora clipboard ✓";
+        clipboard(&entry, |clipboard| clipboard.set_text(marker)).unwrap();
+        let actual = clipboard(&entry, arboard::Clipboard::get_text).unwrap();
+        if let Some(previous) = previous {
+            clipboard(&entry, |clipboard| clipboard.set_text(previous)).unwrap();
+        }
+        assert_eq!(actual, marker);
+    }
+
+    #[test]
+    fn accepts_only_the_windows_app_origin() {
+        for (url, expected) in [
+            ("http://tauri.localhost/", true),
+            ("http://tauri.localhost:1234/", false),
+            ("http://tauri.localhost.example.com/", false),
+            ("http://example.com/", false),
+            ("https://tauri.localhost/", false),
+        ] {
+            assert_eq!(app_navigation(&tauri::Url::parse(url).unwrap()), expected, "{url}");
+        }
+    }
+}
