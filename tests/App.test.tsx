@@ -304,14 +304,10 @@ it('offers the detected Antigravity launcher and launches it in the selected dir
   // menu so parallel test load cannot make an unrelated menu or a late mount win.
   const trigger = screen.getByRole('button', { name: 'New session options in group 1' })
   fireEvent.click(trigger)
-  const menu = await waitFor(() => {
-    const element = document.getElementById(trigger.getAttribute('data-controls') ?? trigger.getAttribute('aria-controls') ?? '')
-    expect(element?.getAttribute('data-state')).toBe('open')
-    return element!
-  }, { timeout: 5000 })
-  const antigravity = await within(menu).findByRole('menuitem', { name: 'Antigravity' }, { timeout: 5000 })
+  const menu = await waitForMenu(trigger)
+  const antigravity = await menu.findByRole('menuitem', { name: 'Antigravity' }, { timeout: 5000 })
   expect(antigravity.querySelector('[data-harness="antigravity"]')?.getAttribute('aria-hidden')).toBe('true')
-  expect(within(menu).queryByRole('menuitem', { name: 'Gemini CLI' })).toBeNull()
+  expect(menu.queryByRole('menuitem', { name: 'Gemini CLI' })).toBeNull()
   await selectMenuItem(antigravity)
   await waitFor(() => expect(api.create).toHaveBeenCalledExactlyOnceWith('/workspace/selected group', 'antigravity'))
 })
@@ -474,6 +470,23 @@ it('manages profiles from the plus menu and only launches explicitly in the chos
   expect(tab.isConnected).toBe(true)
 })
 
+// Chakra renders the menu into a portal and flips its state asynchronously, so
+// wait for this trigger's menu to be open before querying its items.
+function waitForMenu(trigger: HTMLElement) {
+  return waitFor(() => {
+    const id = trigger.getAttribute('data-controls') ?? trigger.getAttribute('aria-controls') ?? ''
+    const menu = document.getElementById(id)
+    expect(menu?.getAttribute('data-state')).toBe('open')
+    return within(menu!)
+  })
+}
+
+async function openSessionMenu(name = 'New session options in group 1') {
+  const trigger = screen.getByRole('button', { name })
+  fireEvent.click(trigger)
+  return waitForMenu(trigger)
+}
+
 async function selectMenuItem(item: HTMLElement) {
   fireEvent.pointerDown(item, { pointerType: 'mouse', button: 0 })
   await waitFor(() => expect(item.hasAttribute('data-highlighted')).toBe(true))
@@ -489,15 +502,14 @@ it('offers CLI and available harnesses and creates in the clicked group folder w
   fireEvent.click(screen.getByRole('button', { name: 'Split right' }))
   fireEvent.click(screen.getByRole('tab', { name: 'Pi 1' }))
 
-  const trigger = screen.getByRole('button', { name: 'New session options in group 2' })
-  fireEvent.click(trigger)
-  const code = await screen.findByRole('menuitem', { name: 'OpenCode' })
+  const menu = await openSessionMenu('New session options in group 2')
+  const code = await menu.findByRole('menuitem', { name: 'OpenCode' })
   await waitFor(() => expect(code.hasAttribute('data-disabled')).toBe(false))
-  expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual(['CLI', 'Pi', 'OpenCode'])
-  const agents = screen.getByRole('group', { name: 'Start an agent' })
+  expect(menu.getAllByRole('menuitem').map(item => item.textContent)).toEqual(['CLI', 'Pi', 'OpenCode'])
+  const agents = menu.getByRole('group', { name: 'Start an agent' })
   expect(agents.contains(code)).toBe(true)
-  expect(agents.contains(screen.getByRole('menuitem', { name: 'CLI' }))).toBe(false)
-  for (const item of screen.getAllByRole('menuitem')) expect(item.querySelector('[data-harness][aria-hidden="true"]')).toBeTruthy()
+  expect(agents.contains(menu.getByRole('menuitem', { name: 'CLI' }))).toBe(false)
+  for (const item of menu.getAllByRole('menuitem')) expect(item.querySelector('[data-harness][aria-hidden="true"]')).toBeTruthy()
   await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('menu')))
 
   await selectMenuItem(code)
@@ -549,8 +561,8 @@ it('refreshes installation status on opening and supports keyboard dismissal wit
   const status = vi.mocked(window.terminalAgent!.status)
   status.mockResolvedValue({ active: 'pi', canChange: true, installed: { pi: true, opencode: false } })
   const trigger = screen.getByRole('button', { name: 'New session options in group 1' })
-  fireEvent.click(trigger)
-  const code = await screen.findByRole('menuitem', { name: 'OpenCode' })
+  let menu = await openSessionMenu()
+  const code = await menu.findByRole('menuitem', { name: 'OpenCode' })
   await waitFor(() => expect(status).toHaveBeenCalledTimes(2))
   await waitFor(() => expect(code.getAttribute('data-disabled')).not.toBeNull())
   expect(code.getAttribute('data-disabled')).not.toBeNull()
@@ -560,7 +572,8 @@ it('refreshes installation status on opening and supports keyboard dismissal wit
   await waitFor(() => expect(document.activeElement).toBe(trigger))
   status.mockResolvedValue({ active: 'pi', canChange: true, installed: { pi: true, opencode: true } })
   fireEvent.keyDown(trigger, { key: 'ArrowDown' })
-  const enabledCode = await screen.findByRole('menuitem', { name: 'OpenCode' })
+  menu = await waitForMenu(trigger)
+  const enabledCode = await menu.findByRole('menuitem', { name: 'OpenCode' })
   await waitFor(() => expect(enabledCode.hasAttribute('data-disabled')).toBe(false))
   expect(status).toHaveBeenCalledTimes(3)
   fireEvent.keyDown(enabledCode, { key: 'Escape' })
@@ -572,11 +585,10 @@ it('keeps the last installation result clickable during a slow menu refresh', as
   await waitFor(() => expect(status).toHaveBeenCalledTimes(1))
   let finish!: (value: Awaited<ReturnType<typeof status>>) => void
   status.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
-  const trigger = screen.getByRole('button', { name: 'New session options in group 1' })
-  fireEvent.click(trigger)
-  const pi = await screen.findByRole('menuitem', { name: 'Pi' })
+  const menu = await openSessionMenu()
+  const pi = await menu.findByRole('menuitem', { name: 'Pi' })
   expect(pi.hasAttribute('data-disabled')).toBe(false)
-  expect(screen.getByRole('menuitem', { name: 'OpenCode' }).hasAttribute('data-disabled')).toBe(false)
+  expect(menu.getByRole('menuitem', { name: 'OpenCode' }).hasAttribute('data-disabled')).toBe(false)
   await act(async () => { finish({ active: 'pi', canChange: true, installed: { pi: true, opencode: false } }) })
   await waitFor(() => expect(screen.getByRole('menuitem', { name: 'OpenCode' }).hasAttribute('data-disabled')).toBe(true))
   fireEvent.pointerDown(pi, { button: 0 })
