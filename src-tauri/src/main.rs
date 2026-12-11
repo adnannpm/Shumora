@@ -635,6 +635,26 @@ async fn choose_folder(default_path: Option<PathBuf>) -> Result<Option<PathBuf>,
     .map_err(|e| e.to_string())
 }
 #[tauri::command]
+async fn export_workspace_preferences(json: String) -> Result<bool, String> {
+    if json.len() > 16 * 1024 {
+        return Err("Workspace preference file is too large".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(path) = rfd::FileDialog::new()
+            .set_title("Export workspace preferences")
+            .set_file_name("shumora-preferences.json")
+            .add_filter("JSON", &["json"])
+            .save_file()
+        else {
+            return Ok(false);
+        };
+        std::fs::write(path, json).map_err(|_| "Could not write the preference file".to_string())?;
+        Ok(true)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+#[tauri::command]
 async fn import_electron_tabs(app: tauri::AppHandle) -> Result<Option<usize>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<Desktop>();
@@ -1156,6 +1176,7 @@ fn main() {
             choose_folder,
             session_list,
             import_electron_tabs,
+            export_workspace_preferences,
             session_subscribe,
             session_creation_folder,
             session_create,

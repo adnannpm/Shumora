@@ -26,7 +26,7 @@ export const defaultWorkspaceShortcuts: WorkspaceShortcuts = {
 const storageKey = 'shumora.workspace-shortcuts'
 const shortcutPattern = /^(Ctrl|Meta)\+Shift\+([A-Z0-9]|Arrow(Up|Down|Left|Right)|Page(Up|Down)|Home|End)$/
 
-function isShortcut(value: unknown): value is Shortcut {
+export function isShortcut(value: unknown): value is Shortcut {
   return typeof value === 'string' && shortcutPattern.test(value)
 }
 
