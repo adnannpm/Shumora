@@ -3,7 +3,7 @@ import { useReleaseNotes } from './ReleaseNotes'
 import { lazy, Suspense, useEffect, useEffectEvent, useReducer, useRef, useState, type CSSProperties } from 'react'
 import { Button, Dialog, Menu, Portal, Stack, Text } from '@chakra-ui/react'
 import { ArrowLeftRight, Columns2, Combine, FolderOpen, Maximize2, Minimize2, Plus, Rows2, X } from 'lucide-react'
-import type { Session, WorkspaceRecoveryChoice } from '../../shared/types'
+import type { AgentActivity, Session, WorkspaceRecoveryChoice } from '../../shared/types'
 import type { LauncherProfile } from '../../shared/launcher-profiles'
 import { TERMINAL_AGENTS, TERMINAL_AGENT_LABELS, type LaunchHarness, type TerminalAgentState } from '../../shared/terminal-agent'
 import { TerminalPane } from './TerminalPane'
@@ -28,16 +28,15 @@ import { HarnessIcon } from './HarnessIcon'
 import { LayoutPresets } from './LayoutPresets'
 import { getWorkspaceShortcut, loadWorkspaceShortcuts, saveWorkspaceShortcuts, workspaceActions, workspaceShortcutTarget, type WorkspaceShortcuts } from './workspace-shortcuts'
 import { LauncherProfilesDialog } from './LauncherProfilesDialog'
+import { agentNotificationsEnabled, notifyWaitingTransition, viewingAgent } from './agent-notification-policy'
 
 export default function App({ tauriPreview = false }: { tauriPreview?: boolean } = {}) {
-  const { t } = useLanguage()
+  const { language, t } = useLanguage()
   const { workspaceReady } = useReleaseNotes()
   const [sessions, setSessions] = useState<Session[]>([])
   const [unread, setUnread] = useState<string[]>([])
   useEffect(() => {
-    let enabled = true
-    try { enabled = window.localStorage.getItem('shumora.agent-notifications') !== 'false' } catch { /* Use default. */ }
-    void window.workspace?.setNotificationsEnabled?.(enabled).catch(() => {})
+    void window.workspace?.setNotificationsEnabled?.(agentNotificationsEnabled()).catch(() => {})
   }, [])
   const [page, setPage] = useState<Page>('workspace')
   const [shortcuts, setShortcuts] = useState(loadWorkspaceShortcuts)
@@ -100,8 +99,8 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
   useEffect(() => {
     if (!zoomed) setZoomAnchor(null)
   }, [zoomed])
-  const visibleState = useRef({ page, layout, zoomed })
-  visibleState.current = { page, layout, zoomed }
+  const visibleState = useRef({ page, layout, zoomed, settingsOpen, language })
+  visibleState.current = { page, layout, zoomed, settingsOpen, language }
   useEffect(() => {
     if (page === 'workspace') setUnread(ids => ids.filter(id => !layout.groups.some((group, index) => group.active === id && (!zoomed || index === layout.focused))))
   }, [page, layout, zoomed])
@@ -240,12 +239,20 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
     let loaded = false
     const pending: import('../../shared/types').SessionEvent[] = []
     const generations = new Map<string, number>()
+    const activities = new Map<string, AgentActivity | null | undefined>()
     function apply(event: import('../../shared/types').SessionEvent) {
       if (event.type === 'data') return
       if (event.type === 'activity') {
         if (generations.get(event.id) !== event.generation) return
         setSessions(list => list.map(session => session.id === event.id && session.generation === event.generation ? { ...session, activity: event.activity ?? undefined } : session))
         const view = visibleState.current
+        const previous = activities.get(event.id)
+        activities.set(event.id, event.activity)
+        if (notifyWaitingTransition(previous, event.activity, agentNotificationsEnabled(),
+          viewingAgent(event.id, view, document.visibilityState === 'visible' && document.hasFocus()))) {
+          // No session name, working directory, or terminal bytes cross the notification boundary.
+          void window.workspace.notifyAgentWaiting?.(event.id, event.generation, view.language).catch(() => {})
+        }
         if ((event.activity === 'done' || event.activity === 'error') && (view.page !== 'workspace' || !view.layout.groups.some((group, index) => group.active === event.id && (!view.zoomed || index === view.layout.focused)))) {
           setUnread(ids => ids.includes(event.id) ? ids : [...ids, event.id])
         }
@@ -261,6 +268,7 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
           setUnread(ids => ids.filter(id => id !== event.session.id))
         }
         generations.set(event.session.id, event.session.generation)
+        activities.set(event.session.id, event.session.activity)
       }
       if (event.type === 'opened') {
         setSessions(list => list.some(s => s.id === event.session.id) ? list : [...list, event.session])
@@ -270,12 +278,23 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
         return
       }
       if (event.type === 'removed') {
+        activities.delete(event.id)
         setSessions(list => list.filter(s => s.id !== event.id)); dispatch({ type: 'remove', id: event.id })
       } else setSessions(list => list.some(s => s.id === event.session.id) ? list.map(s => s.id === event.session.id ? event.session : s) : [...list, event.session])
     }
     const unsubscribe = window.workspace.onEvent(event => { if (!loaded) pending.push(event); else apply(event) })
+    const unsubscribeNotification = window.workspace.onAgentNotificationFocus?.(({ id, generation }) => {
+      if (generations.get(id) !== generation) return
+      setSettingsOpen(false)
+      setZoomAnchor(null)
+      setPage('workspace')
+      dispatchSpace({ type: 'locate', id })
+    })
     function finish(list: Session[], cwd: string, legacy: unknown, saved: unknown) {
-      for (const session of list) generations.set(session.id, session.generation)
+      for (const session of list) {
+        generations.set(session.id, session.generation)
+        activities.set(session.id, session.activity)
+      }
       setSessions(list); setFolder(cwd)
       dispatchSpace({ type: 'restore', ids: list.map(s => s.id), legacy, saved })
       loaded = true; pending.forEach(apply); pending.length = 0
@@ -316,7 +335,7 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
       void open(choice)
     }
     void open()
-    return () => { disposed = true; unsubscribe() }
+    return () => { disposed = true; unsubscribe(); unsubscribeNotification?.() }
   }, [])
   function selectTerminal(id: string) {
     setPage('workspace')

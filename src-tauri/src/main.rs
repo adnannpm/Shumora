@@ -6,7 +6,7 @@ use shumora_tauri::{
     packages::{self, remote as package_remote},
     preferences::{AgentStatus, LauncherProfile, Preferences},
     router::Router,
-    sessions::{Agent, Event, Session, Sessions, Snapshot, Status},
+    sessions::{Activity, Agent, Event, Session, Sessions, Snapshot, Status},
     terminal_appearance::{self, TerminalAppearance},
     themes::{self, ThemeManifest, ThemeRegistry},
     workspace_layout::Spaces,
@@ -38,6 +38,7 @@ use std::os::unix::fs::PermissionsExt;
 use tauri::{
     Emitter, Manager, State, WebviewWindow, WebviewWindowBuilder, WindowEvent, ipc::Channel,
 };
+use tauri_plugin_notification::NotificationExt;
 
 struct Desktop {
     sessions: OnceLock<Result<Runtime, String>>,
@@ -998,6 +999,45 @@ fn read_clipboard(state: State<'_, Desktop>) -> Result<String, String> {
 fn write_clipboard(state: State<'_, Desktop>, text: String) -> Result<(), String> {
     clipboard(&state.clipboard, |clipboard| clipboard.set_text(text))
 }
+
+#[derive(Clone, serde::Deserialize, Serialize)]
+struct AgentNotificationTarget {
+    id: String,
+    generation: u64,
+}
+
+#[tauri::command]
+async fn notify_agent_waiting(
+    window: WebviewWindow,
+    state: State<'_, Desktop>,
+    id: String,
+    generation: u64,
+    language: String,
+) -> Result<(), String> {
+    if !state.runtime()?.list()?.iter().any(|session| {
+        session.id == id
+            && session.generation == generation
+            && session.status == Status::Running
+            && session.activity == Some(Activity::Waiting)
+    }) {
+        return Ok(());
+    }
+    let message = match language.as_str() {
+        "id" => "Agen menunggu masukan.",
+        "zh" => "有智能体正在等待输入。",
+        _ => "An agent is waiting for input.",
+    };
+    // Only fixed application copy is shown: never a session name, path, prompt or output.
+    window
+        .notification()
+        .builder()
+        .title("Shumora")
+        .body(message)
+        .extra("agentTarget", AgentNotificationTarget { id, generation })
+        .show()
+        .map_err(|error| error.to_string())
+}
+
 #[tauri::command]
 fn window_minimize(window: WebviewWindow) -> Result<(), String> {
     window.minimize().map_err(|e| e.to_string())
@@ -1127,6 +1167,7 @@ fn main() {
         Ok(None) => {}
     }
     tauri::Builder::default()
+        .plugin(tauri_plugin_notification::init())
         .manage(Desktop {
             sessions: OnceLock::new(),
             subscription: Arc::default(),
@@ -1149,6 +1190,23 @@ fn main() {
             ),
         })
         .setup(|app| {
+            let handle = app.handle().clone();
+            app.notification().on_action(move |action| {
+                if action.action_id() != "tap" {
+                    return;
+                }
+                if let Some(target) = action
+                    .notification()
+                    .and_then(|note| note.extra().get("agentTarget"))
+                    .and_then(|target| serde_json::from_value::<AgentNotificationTarget>(target.clone()).ok())
+                    && let Some(window) = handle.get_webview_window("main")
+                {
+                    let _ = window.show();
+                    let _ = window.unminimize();
+                    let _ = window.set_focus();
+                    let _ = window.emit("shumora-agent-notification-focus", target);
+                }
+            })?;
             let state = app.state::<Desktop>();
             let runtime = (|| {
                 let path = app
@@ -1293,6 +1351,7 @@ fn main() {
             import_electron_tabs,
             export_workspace_preferences,
             session_subscribe,
+            notify_agent_waiting,
             session_creation_folder,
             session_create,
             session_launch_profile,

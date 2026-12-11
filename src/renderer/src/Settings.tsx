@@ -11,6 +11,7 @@ import { useReleaseNotes } from './ReleaseNotes'
 import { useAppearance } from './Appearance'
 import { Updates } from './Updates'
 import { Diagnostics } from './Diagnostics'
+import { agentNotificationsEnabled, notificationPreferenceKey } from './agent-notification-policy'
 import { WorkspacePreferencesSettings } from './WorkspacePreferencesSettings'
 import { WorkspaceShortcutSettings, type WorkspaceShortcutSettingsProps } from './WorkspaceShortcutSettings'
 
@@ -33,7 +34,7 @@ export function Settings({ updatesRequest = 0, tauriPreview = false, embedded = 
   const { t, language, setLanguage } = useLanguage()
   const [section, setSection] = useState<Section>(updatesRequest ? 'about' : 'general')
   useEffect(() => { if (updatesRequest) setSection('about') }, [updatesRequest])
-  const [notifications, setNotifications] = useState(true)
+  const [notifications, setNotifications] = useState(agentNotificationsEnabled)
   const [notificationError, setNotificationError] = useState(false)
   const [importStatus, setImportStatus] = useState<{ busy?: boolean; message?: string; error?: boolean }>({})
   async function importTabs() {
@@ -44,15 +45,12 @@ export function Settings({ updatesRequest = 0, tauriPreview = false, embedded = 
     } catch (error) { setImportStatus({ message: String(error), error: true }) }
   }
   useEffect(() => {
-    let enabled = true
-    try { enabled = window.localStorage.getItem('shumora.agent-notifications') !== 'false' } catch { /* Use default. */ }
-    setNotifications(enabled)
-    void window.workspace?.setNotificationsEnabled?.(enabled).catch(() => setNotificationError(true))
+    void window.workspace?.setNotificationsEnabled?.(agentNotificationsEnabled()).catch(() => setNotificationError(true))
   }, [])
   async function changeNotifications(enabled: boolean) {
     try {
       await window.workspace.setNotificationsEnabled?.(enabled)
-      window.localStorage.setItem('shumora.agent-notifications', String(enabled))
+      window.localStorage.setItem(notificationPreferenceKey, String(enabled))
       setNotifications(enabled); setNotificationError(false)
     } catch { setNotificationError(true) }
   }
@@ -129,7 +127,7 @@ export function Settings({ updatesRequest = 0, tauriPreview = false, embedded = 
             <WorkspacePreferencesSettings {...workspaceShortcuts} />
           </>}
           {window.workspace?.terminalOutputSettings && <SavedTerminalOutputSettings />}
-          {!tauriPreview && <section className="settings-section"><div className="settings-row"><div><h3>{t('Agent notifications')}</h3><p>{t('Notify when an agent finishes or fails while Shumora is in the background.')}</p></div><AppCheckbox aria-label={t('Agent notifications')} checked={notifications} onCheckedChange={checked => void changeNotifications(checked)} /></div>{notificationError && <p role="alert">{t('Could not save notification preference.')}</p>}</section>}
+          {(!tauriPreview || !!window.workspace?.notifyAgentWaiting) && <section className="settings-section"><div className="settings-row"><div><h3>{t('Agent notifications')}</h3><p>{t('Notify when an agent starts waiting for input and its terminal is not being viewed.')}</p></div><AppCheckbox aria-label={t('Agent notifications')} checked={notifications} onCheckedChange={checked => void changeNotifications(checked)} /></div>{notificationError && <p role="alert">{t('Could not save notification preference.')}</p>}</section>}
           {tauriPreview && <section className="settings-section">
             <h3>Import Electron tabs</h3>
             <p>Choose a copy of workspace-terminals.json. Close all Tauri tabs before importing. Only tab names and folders are imported; reopening starts fresh shells.</p>

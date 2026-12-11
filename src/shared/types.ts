@@ -91,6 +91,8 @@ export interface WorkspaceAPI {
   importElectronTabs?(): Promise<number | null>
   skillStatus?(): Promise<Record<string, number>>
   onSkillsChange?(callback: (counts: Record<string, number>) => void): () => void
+  notifyAgentWaiting?(id: string, generation: number, language: 'en' | 'id' | 'zh'): Promise<void>
+  onAgentNotificationFocus?(callback: (target: { id: string; generation: number }) => void): () => void
   notificationsEnabled?(): Promise<boolean>
   setNotificationsEnabled?(enabled: boolean): Promise<void>
   list(): Promise<Session[]>
