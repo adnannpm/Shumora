@@ -55,6 +55,26 @@ it('qualifies the Windows x64 preview before uploading the package', () => {
 
 })
 
+it('bundles and signs the updater artifacts the in-app updater installs', () => {
+  const ci = workflow('ci')
+  const linux = ci.jobs.platform.steps.map((step: { name?: string; run?: string }) => step.run || '').join('\n')
+  expect(linux).toContain('npx tauri build --features desktop --bundles appimage')
+  expect(linux).toContain('--bundles appimage --config src-tauri/tauri.updater.conf.json')
+  const updaterConfig = JSON.parse(readFileSync('src-tauri/tauri.updater.conf.json', 'utf8'))
+  expect(updaterConfig.bundle.createUpdaterArtifacts).toBe(true)
+  expect(linux).toContain('$appimage.sig')
+  const windows = ci.jobs['windows-preview'].steps.map((step: { name?: string; run?: string }) => step.run || '').join('\n')
+  expect(windows).toContain('npx tauri build --features desktop --bundles nsis')
+  expect(windows).toContain('-setup.exe')
+  const release = workflow('release')
+  const releaseLinux = JSON.stringify(release.jobs['build-linux'])
+  expect(releaseLinux).toContain('--bundles appimage')
+  expect(releaseLinux).toContain('TAURI_SIGNING_PRIVATE_KEY')
+  const publish = release.jobs.publish.steps.at(-1).run
+  expect(publish).toContain('scripts/update-manifest.mjs')
+  expect(publish).toContain('latest.json')
+})
+
 it('qualifies and packages the Apple silicon macOS preview', () => {
   const job = workflow('ci').jobs['macos-preview']
   expect(job['runs-on']).toBe('macos-15')

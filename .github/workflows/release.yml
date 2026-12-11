@@ -127,11 +127,34 @@ jobs:
           printf '%s\n' "$dependencies"
           if grep -q 'not found' <<< "$dependencies"; then exit 1; fi
           xvfb-run -a -s "-screen 0 1440x900x24 -nolisten tcp" dbus-run-session -- /usr/bin/python3 scripts/linux-window-reconnect.py "$extracted/shumora"
+      - name: Bundle the signed AppImage update artifact
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          npx tauri build --features desktop --bundles appimage --config src-tauri/tauri.updater.conf.json
+          appimage="$(ls src-tauri/target/release/bundle/appimage/*.AppImage)"
+          test -s "$appimage"
+          test -s "$appimage.sig"
+          # The updater replaces the whole AppImage, so it must carry the exact binary that
+          # the reconnect smoke test just exercised.
+          extracted="$(mktemp -d)"
+          trap 'rm -rf "$extracted"' EXIT
+          (cd "$extracted" && "$GITHUB_WORKSPACE/$appimage" --appimage-extract >/dev/null)
+          packaged="$(find "$extracted/squashfs-root" -type f -name shumora-tauri -perm -u+x | head -n 1)"
+          test -n "$packaged"
+          test "$(sha256sum src-tauri/target/release/shumora-tauri | cut -d' ' -f1)" = "$(sha256sum "$packaged" | cut -d' ' -f1)"
+          mkdir -p release
+          cp "$appimage" "$appimage.sig" release/
       - uses: actions/upload-artifact@v4
         with:
           name: release-linux-${{ matrix.arch }}
           if-no-files-found: error
-          path: release/*.tar.gz
+          path: |
+            release/*.tar.gz
+            release/*.AppImage
+            release/*.AppImage.sig
   build-windows:
     needs: authorize
     runs-on: windows-2022
@@ -189,6 +212,20 @@ jobs:
           $machine = [System.BitConverter]::ToUInt16($bytes, $peOffset + 4)
           if ($machine -ne 0x8664) { throw ('Unexpected PE machine type 0x{0:X4}' -f $machine) }
           scripts/windows-window-smoke.ps1 -Binary $binary
+      - name: Bundle the signed NSIS update artifact
+        shell: powershell
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          npx tauri build --features desktop --bundles nsis --config src-tauri/tauri.updater.conf.json
+          if ($LASTEXITCODE -ne 0) { throw 'nsis bundling failed' }
+          $setup = Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe
+          if (!$setup) { throw 'NSIS installer is missing' }
+          if (!(Test-Path "$($setup.FullName).sig")) { throw 'Updater signature is missing' }
+          Copy-Item $setup.FullName release/
+          Copy-Item "$($setup.FullName).sig" release/
       - uses: actions/upload-artifact@v4
         with:
           name: release-windows-x64
@@ -292,6 +329,28 @@ jobs:
             fi
             assets+=("$asset")
           done
+          appimage_x64="$(ls artifacts/*amd64.AppImage)"
+          appimage_arm64="$(ls artifacts/*aarch64.AppImage)"
+          setup="$(ls artifacts/*-setup.exe)"
+          for signed in "$appimage_x64" "$appimage_arm64" "$setup"; do
+            test -s "$signed"
+            test -s "$signed.sig"
+            assets+=("$signed" "$signed.sig")
+          done
+          node -e '
+            const fs = require("fs")
+            const [repo, version, amd64, aarch64, setup] = process.argv.slice(1)
+            const url = name => `https://github.com/${repo}/releases/download/v${version}/${name}`
+            const entry = name => ({ signature: `artifacts/${name}.sig`, url: url(name) })
+            const platforms = {
+              "linux-x86_64": entry(amd64.split("/").pop()),
+              "linux-aarch64": entry(aarch64.split("/").pop()),
+              "windows-x86_64": entry(setup.split("/").pop())
+            }
+            fs.writeFileSync("updater-platforms.json", JSON.stringify(platforms, null, 2))
+          ' "$REPO" "$VERSION" "$appimage_x64" "$appimage_arm64" "$setup"
+          node scripts/update-manifest.mjs "$VERSION" latest.json "changelogs/$VERSION.md" updater-platforms.json "$(date -u +%FT%TZ)"
+          assets+=(latest.json)
           if gh release view "v$VERSION" --repo "$REPO" >/dev/null 2>&1; then echo 'Release already exists'; exit 1; fi
           if gh api "repos/$REPO/git/ref/tags/v$VERSION" >/dev/null 2>&1; then echo 'Tag already exists'; exit 1; fi
           gh release create "v$VERSION" "${assets[@]}" --repo "$REPO" --target "$SHA" --draft --title "Shumora $VERSION" --notes-file "changelogs/$VERSION.md"

@@ -104,7 +104,7 @@ See [docs/tauri-preview.md](docs/tauri-preview.md) for desktop/runtime details a
 ## Known Limitations
 
 - **Desktop targets:** Releases publish Linux x64 and ARM64 plus Windows x64 and macOS builds for Apple silicon and Intel. Windows and macOS use the in-process desktop lifecycle, so only Linux keeps sessions alive across a window close.
-- **Unsigned builds:** Windows executables are unsigned and macOS bundles are ad-hoc signed only; neither platform has notarization, an installer, or automatic updates.
+- **Unsigned builds:** Windows executables are unsigned and macOS bundles are ad-hoc signed only; neither platform has notarization. The Windows installer and the Linux AppImage install updates from inside the app; macOS, portable Windows ZIPs, and Linux `tar.gz` archives are replaced manually.
 - **Explicit quit / reboot:** Choosing **Quit and stop terminals**, a runtime crash, or a system reboot ends live PTY processes; reopening restores Spaces, layouts, tab titles, and launch folders with fresh shells.
 - **Session & scrollback bounds:** Up to **32 concurrent sessions** are supported, and scrollback replay is bounded to **512,000 UTF-16 code units per session**.
 - **Pane limit:** Each Space supports up to **4 split panes** (not arbitrary freeform docking).

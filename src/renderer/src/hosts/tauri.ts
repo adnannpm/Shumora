@@ -1,6 +1,7 @@
 import { invoke, Channel } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { applyLocalTerminalAppearance, type LocalTerminalAppearance } from '../theme'
+import { createTauriUpdates, installedVersion } from './updates'
 import type { GitAskPassRequest, SessionEvent, WorkspaceAPI } from '../../../shared/types'
 import type { LauncherProfilesAPI } from '../../../shared/launcher-profiles'
 import type { ThemeExtensionsAPI } from '../../../shared/themes'
@@ -98,6 +99,7 @@ export async function installTauriHost() {
   }
   workspace.onGitAskPass = callback => { prompts.add(callback); return () => { prompts.delete(callback) } }
   window.workspace = workspace
+  window.updates = createTauriUpdates(workspace, await installedVersion())
   window.launcherProfiles = createTauriLauncherProfiles(invoke)
   window.themes = createTauriThemes(invoke)
   window.packages = {

@@ -51,6 +51,15 @@ jobs:
       - run: npm test
       - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
       - run: npm run build
+      - name: Bundle the signed AppImage updater artifact
+        run: |
+          set -euo pipefail
+          npx tauri signer generate -w "$RUNNER_TEMP/ci-updater.key" --ci --password "ci-updater-test"
+          TAURI_SIGNING_PRIVATE_KEY="$(cat "$RUNNER_TEMP/ci-updater.key")" TAURI_SIGNING_PRIVATE_KEY_PASSWORD="ci-updater-test" \
+            npx tauri build --features desktop --bundles appimage --config src-tauri/tauri.updater.conf.json
+          appimage="$(ls src-tauri/target/release/bundle/appimage/*.AppImage)"
+          test -s "$appimage"
+          test -s "$appimage.sig"
       - name: Reconnect over the private terminal socket
         run: cargo test --locked --manifest-path src-tauri/Cargo.toml --features custom-protocol --test runtime_owner
       - name: Close and reopen the Linux window with an active job
@@ -134,6 +143,19 @@ jobs:
           Compress-Archive -Path src-tauri/target/release/shumora-tauri.exe -DestinationPath Shumora-preview-windows-x64.zip
           Expand-Archive Shumora-preview-windows-x64.zip -DestinationPath packaged-desktop
           scripts/windows-window-smoke.ps1 -Binary packaged-desktop/shumora-tauri.exe
+      - name: Bundle the signed NSIS updater artifact
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          npx tauri signer generate -w "$env:RUNNER_TEMP/ci-updater.key" --ci --password "ci-updater-test"
+          if ($LASTEXITCODE -ne 0) { throw 'signing key generation failed' }
+          $env:TAURI_SIGNING_PRIVATE_KEY = Get-Content "$env:RUNNER_TEMP/ci-updater.key" -Raw
+          $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = 'ci-updater-test'
+          npx tauri build --features desktop --bundles nsis --config src-tauri/tauri.updater.conf.json
+          if ($LASTEXITCODE -ne 0) { throw 'nsis bundling failed' }
+          $setup = Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe
+          if (!$setup) { throw 'NSIS installer is missing' }
+          if (!(Test-Path "$($setup.FullName).sig")) { throw 'Updater signature is missing' }
       - uses: actions/upload-artifact@v4
         with:
           name: Shumora-preview-windows-x64
