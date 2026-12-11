@@ -18,7 +18,7 @@ it('updates only Shumora native versions and refuses mismatched metadata', () =>
 })
 
 it('publishes Linux, Windows and macOS assets from the release workflow', () => {
-  const workflow = readFileSync('.github/workflows/release.yml', 'utf8')
+  const workflow = readFileSync('.github/workflows/release.yml', 'utf8').replace(/\r\n/g, '\n')
   expect(workflow).toContain('ubuntu-24.04-arm')
   expect(workflow).toContain('runs-on: windows-2022')
   expect(workflow).toContain('macos-15-intel')
