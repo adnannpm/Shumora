@@ -3,7 +3,7 @@ import type { ThemeManifest } from '../../shared/themes'
 
 export type AppTheme = 'light' | 'dark' | 'default-terminal' | 'auto'
 
-function isAppTheme(value: string | null): value is AppTheme {
+export function isAppTheme(value: unknown): value is AppTheme {
   return value === 'light' || value === 'dark' || value === 'default-terminal' || value === 'auto'
 }
 

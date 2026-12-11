@@ -1,10 +1,10 @@
 export const TERMINAL_AGENTS = ['pi', 'opencode'] as const
 export type TerminalAgent = (typeof TERMINAL_AGENTS)[number]
-export type LaunchHarness = TerminalAgent | 'claude' | 'codex' | 'gemini' | 'aider'
+export type LaunchHarness = TerminalAgent | 'claude' | 'codex' | 'antigravity' | 'aider'
 
 export const TERMINAL_AGENT_LABELS: Record<LaunchHarness, string> = {
   pi: 'Pi',
-  opencode: 'OpenCode', claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini CLI', aider: 'Aider'
+  opencode: 'OpenCode', claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity', aider: 'Aider'
 }
 
 export function isTerminalAgent(value: unknown): value is TerminalAgent {

@@ -1,32 +1,40 @@
 use portable_pty::CommandBuilder;
 use serde::Serialize;
 use shumora_tauri::{
-    askpass::{self, Bridge, Broker, Reply},
     commit_message::checked_messages,
     diagnostics, git_review,
     packages::{self, remote as package_remote},
     preferences::{AgentStatus, LauncherProfile, Preferences},
     router::Router,
-    runtime::{self, Request, Runtime},
-    saved_terminal_output::OutputSettings,
     sessions::{Agent, Event, Session, Sessions, Snapshot, Status},
     terminal_appearance::{self, TerminalAppearance},
     themes::{self, ThemeManifest, ThemeRegistry},
-    tool_cache::{Report as CacheReport, ToolCache},
     workspace_layout::Spaces,
     workspace_store::{self, LoadedProfile, Workspace},
 };
 use std::{
     env,
-    os::fd::AsFd,
-    os::unix::fs::PermissionsExt,
-    os::unix::net::UnixListener,
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex, OnceLock,
         atomic::{AtomicBool, Ordering},
     },
 };
+#[cfg(unix)]
+use shumora_tauri::askpass::{self, Bridge, Broker, Reply};
+#[cfg(target_os = "linux")]
+use shumora_tauri::{
+    runtime::{self, Request, Runtime},
+    tool_cache::{Report as CacheReport, ToolCache},
+};
+#[cfg(not(target_os = "linux"))]
+use shumora_tauri::runtime_local::{Request, Runtime};
+#[cfg(target_os = "linux")]
+use shumora_tauri::saved_terminal_output::OutputSettings;
+#[cfg(target_os = "linux")]
+use std::{os::fd::AsFd, os::unix::net::UnixListener};
+#[cfg(all(unix, not(target_os = "linux")))]
+use std::os::unix::fs::PermissionsExt;
 use tauri::{
     Emitter, Manager, State, WebviewWindow, WebviewWindowBuilder, WindowEvent, ipc::Channel,
 };
@@ -37,8 +45,10 @@ struct Desktop {
     clipboard: Mutex<Option<arboard::Clipboard>>,
     preferences: OnceLock<Result<Mutex<Preferences>, String>>,
     confirming_close: AtomicBool,
+    #[cfg(target_os = "linux")]
     cache: ToolCache,
     git_writes: Mutex<()>,
+    #[cfg(unix)]
     askpass: Arc<Broker>,
     workspace: Mutex<WorkspaceState>,
     router: Router,
@@ -130,22 +140,38 @@ impl Desktop {
 }
 
 fn start_folder() -> PathBuf {
-    env::var_os("HOME")
+    #[cfg(windows)]
+    const HOME_ENV: &str = "USERPROFILE";
+    #[cfg(not(windows))]
+    const HOME_ENV: &str = "HOME";
+    env::var_os(HOME_ENV)
         .map(PathBuf::from)
-        .filter(|p| p.is_dir())
-        .unwrap_or_else(|| PathBuf::from("/"))
+        .filter(|p| p.is_absolute() && p.is_dir())
+        .or_else(|| env::current_dir().ok())
+        .unwrap_or_else(|| PathBuf::from("."))
 }
 
 fn locate_agent(agent: Agent) -> Option<PathBuf> {
     locate_executable(agent.executable())
 }
-fn locate_executable(name: &str) -> Option<PathBuf> {
-    find_executable(name, |file| {
-        file.metadata()
-            .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
-    })
+
+fn is_native_executable(file: &Path) -> bool {
+    if !file.is_file() {
+        return false;
+    }
+    #[cfg(target_os = "linux")]
+    return rustix::fs::access(file, rustix::fs::Access::EXEC_OK).is_ok();
+    #[cfg(all(unix, not(target_os = "linux")))]
+    return file.metadata().is_ok_and(|m| m.permissions().mode() & 0o111 != 0);
+    // ConPTY starts a native executable directly. Do not silently use cmd.exe
+    // to interpret arguments for a .cmd or .bat launcher.
+    #[cfg(windows)]
+    return file.extension().and_then(|extension| extension.to_str()).is_some_and(|extension| {
+        extension.eq_ignore_ascii_case("exe") || extension.eq_ignore_ascii_case("com")
+    });
 }
-fn find_executable(name: &str, is_executable: impl Fn(&Path) -> bool) -> Option<PathBuf> {
+
+fn locate_executable(name: &str) -> Option<PathBuf> {
     let home = start_folder();
     let fallback = [
         home.join(".local/bin"),
@@ -153,38 +179,53 @@ fn find_executable(name: &str, is_executable: impl Fn(&Path) -> bool) -> Option<
         home.join(".opencode/bin"),
         home.join(".cargo/bin"),
     ];
-    env::split_paths(&env::var_os("PATH").unwrap_or_default())
+    #[cfg(target_os = "macos")]
+    let path = shumora_tauri::platform_path::macos_path();
+    #[cfg(not(target_os = "macos"))]
+    let path = env::var_os("PATH").unwrap_or_default();
+    env::split_paths(&path)
         .chain(fallback)
         .filter(|dir| dir.is_absolute())
-        .map(|dir| dir.join(name))
-        .find(|file| is_executable(file))
+        .find_map(|dir| {
+            let file = dir.join(name);
+            if is_native_executable(&file) {
+                return Some(file);
+            }
+            #[cfg(windows)]
+            if file.extension().is_none() {
+                return ["exe", "com"]
+                    .into_iter()
+                    .map(|ext| file.with_extension(ext))
+                    .find(|file| is_native_executable(file));
+            }
+            None
+        })
 }
 
 fn resolve_profile_executable(executable: &str) -> Result<PathBuf, String> {
     let path = Path::new(executable);
-    let executable_file = |file: &Path| {
-        file.is_file() && rustix::fs::access(file, rustix::fs::Access::EXEC_OK).is_ok()
-    };
     if path.is_absolute() {
-        return executable_file(path)
+        return is_native_executable(path)
             .then(|| path.to_owned())
             .ok_or_else(|| format!("{} was not found or is not executable.", path.display()));
     }
-    if executable.is_empty() || executable.contains('/') {
+    if executable.is_empty() || path.file_name() != Some(path.as_os_str()) {
         return Err("Enter an executable name or an absolute path.".into());
     }
-    find_executable(executable, executable_file)
+    locate_executable(executable)
         .ok_or_else(|| format!("{executable} is not executable in Shumora’s PATH. Use an absolute path if it is installed elsewhere."))
 }
 
 fn terminal_environment(command: &mut CommandBuilder) {
     command.env("TERM", "xterm-256color");
     command.env("COLORTERM", "truecolor");
+    #[cfg(target_os = "macos")]
+    command.env("PATH", shumora_tauri::platform_path::macos_path());
     #[cfg(unix)]
     if let Ok(exe) = env::current_exe() {
         let bin_dir = themes::cli_bin_dir();
         if themes::ensure_cli_shim(&bin_dir, &exe).is_ok() {
-            let path = themes::prepend_path(env::var_os("PATH").as_deref(), &bin_dir);
+            let path = themes::prepend_path(command.get_env("PATH"), &bin_dir);
             command.env("PATH", path);
         }
     }
@@ -274,12 +315,14 @@ async fn workspace_diagnostics() -> Result<serde_json::Value, String> {
     .await
     .map_err(|error| error.to_string())
 }
+#[cfg(target_os = "linux")]
 #[tauri::command]
 async fn scan_tool_cache(app: tauri::AppHandle) -> Result<CacheReport, String> {
     tauri::async_runtime::spawn_blocking(move || app.state::<Desktop>().cache.scan())
         .await
         .map_err(|error| error.to_string())
 }
+#[cfg(target_os = "linux")]
 #[tauri::command]
 fn clear_tool_cache(state: State<'_, Desktop>) -> Result<CacheReport, String> {
     if state
@@ -291,6 +334,16 @@ fn clear_tool_cache(state: State<'_, Desktop>) -> Result<CacheReport, String> {
         return Err("Stop running terminals before cleaning cache.".into());
     }
     state.cache.clear()
+}
+#[cfg(not(target_os = "linux"))]
+#[tauri::command]
+fn scan_tool_cache() -> serde_json::Value {
+    serde_json::json!({ "entries": [], "totalBytes": 0 })
+}
+#[cfg(not(target_os = "linux"))]
+#[tauri::command]
+fn clear_tool_cache() -> Result<(), String> {
+    Err("Tool cache cleanup is currently available on Linux only.".into())
 }
 #[tauri::command]
 async fn git_status(app: tauri::AppHandle, id: String) -> Result<serde_json::Value, String> {
@@ -518,28 +571,63 @@ async fn git_push(
             .git_writes
             .lock()
             .map_err(|_| "Could not lock Git operation")?;
-        let desktop = app
-            .get_webview_window("main")
-            .ok_or("Workspace window is closed")?;
-        let bridge = Bridge::start(state.askpass.clone(), move |prompt| {
-            let _ = desktop.emit_to("main", "shumora-askpass", prompt);
-        })?;
-        let executable = env::current_exe().map_err(|error| error.to_string())?;
-        git_review::push_with_env(
-            &cwd,
-            options.unwrap_or_default(),
-            &bridge.environment(&executable),
-        )
+        #[cfg(unix)]
+        {
+            let desktop = app
+                .get_webview_window("main")
+                .ok_or("Workspace window is closed")?;
+            let bridge = Bridge::start(state.askpass.clone(), move |prompt| {
+                let _ = desktop.emit_to("main", "shumora-askpass", prompt);
+            })?;
+            let executable = env::current_exe().map_err(|error| error.to_string())?;
+            git_review::push_with_env(
+                &cwd,
+                options.unwrap_or_default(),
+                &bridge.environment(&executable),
+            )
+        }
+        #[cfg(not(unix))]
+        git_review::push(&cwd, options.unwrap_or_default())
     })
     .await
     .map_err(|error| error.to_string())?
 }
+#[cfg(unix)]
 #[tauri::command]
 fn git_askpass_reply(state: State<'_, Desktop>, response: Reply) -> Result<(), String> {
     if state.askpass.reply(response) {
         Ok(())
     } else {
         Err("Git credential prompt has expired".into())
+    }
+}
+#[cfg(not(unix))]
+#[tauri::command]
+fn git_askpass_reply(response: serde_json::Value) -> Result<(), String> {
+    let _ = response;
+    Err("Use the system Git credential helper or SSH agent.".into())
+}
+
+fn trash_untracked(file: &Path) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    {
+        let status = std::process::Command::new("gio")
+            .args(["trash", "--"])
+            .arg(file)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .map_err(|error| format!("Could not open the system trash: {error}"))?;
+        if !status.success() {
+            return Err("Could not move file to the system trash; it was not permanently deleted.".into());
+        }
+        Ok(())
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = file;
+        Err("Moving untracked files to the system trash is not supported on this platform; the file was not deleted.".into())
     }
 }
 #[tauri::command]
@@ -551,23 +639,7 @@ async fn git_discard(app: tauri::AppHandle, id: String, path: String) -> Result<
             .git_writes
             .lock()
             .map_err(|_| "Could not lock Git operation")?;
-        git_review::discard(&cwd, &path, |file| {
-            let status = std::process::Command::new("gio")
-                .args(["trash", "--"])
-                .arg(file)
-                .stdin(std::process::Stdio::null())
-                .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null())
-                .status()
-                .map_err(|error| format!("Could not open the system trash: {error}"))?;
-            if !status.success() {
-                return Err(
-                    "Could not move file to the system trash; it was not permanently deleted."
-                        .into(),
-                );
-            }
-            Ok(())
-        })
+        git_review::discard(&cwd, &path, trash_untracked)
     })
     .await
     .map_err(|error| error.to_string())?
@@ -633,6 +705,26 @@ async fn choose_folder(default_path: Option<PathBuf>) -> Result<Option<PathBuf>,
     })
     .await
     .map_err(|e| e.to_string())
+}
+#[tauri::command]
+async fn export_workspace_preferences(json: String) -> Result<bool, String> {
+    if json.len() > 16 * 1024 {
+        return Err("Workspace preference file is too large".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(path) = rfd::FileDialog::new()
+            .set_title("Export workspace preferences")
+            .set_file_name("shumora-preferences.json")
+            .add_filter("JSON", &["json"])
+            .save_file()
+        else {
+            return Ok(false);
+        };
+        std::fs::write(path, json).map_err(|_| "Could not write the preference file".to_string())?;
+        Ok(true)
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 #[tauri::command]
 async fn import_electron_tabs(app: tauri::AppHandle) -> Result<Option<usize>, String> {
@@ -815,9 +907,15 @@ fn session_launch_profile(
     Ok(session)
 }
 #[tauri::command]
+fn supports_saved_terminal_output() -> bool {
+    cfg!(target_os = "linux")
+}
+#[cfg(target_os = "linux")]
+#[tauri::command]
 fn terminal_output_settings(state: State<'_, Desktop>) -> Result<OutputSettings, String> {
     state.runtime()?.call(Request::OutputSettings)
 }
+#[cfg(target_os = "linux")]
 #[tauri::command]
 fn configure_terminal_output(
     state: State<'_, Desktop>,
@@ -825,10 +923,12 @@ fn configure_terminal_output(
 ) -> Result<(), String> {
     state.runtime()?.call(Request::ConfigureOutput(settings))
 }
+#[cfg(target_os = "linux")]
 #[tauri::command]
 fn clear_saved_terminal_output(state: State<'_, Desktop>) -> Result<(), String> {
     state.runtime()?.call(Request::ClearSavedOutput)
 }
+#[cfg(target_os = "linux")]
 #[tauri::command]
 fn previous_terminal_output(
     state: State<'_, Desktop>,
@@ -881,10 +981,10 @@ fn session_rename(state: State<'_, Desktop>, id: String, name: String) -> Result
 }
 
 fn clipboard<T>(
-    state: &Desktop,
+    clipboard: &Mutex<Option<arboard::Clipboard>>,
     action: impl FnOnce(&mut arboard::Clipboard) -> Result<T, arboard::Error>,
 ) -> Result<T, String> {
-    let mut entry = state.clipboard.lock().map_err(|e| e.to_string())?;
+    let mut entry = clipboard.lock().map_err(|e| e.to_string())?;
     if entry.is_none() {
         *entry = Some(arboard::Clipboard::new().map_err(|e| e.to_string())?);
     }
@@ -892,11 +992,11 @@ fn clipboard<T>(
 }
 #[tauri::command]
 fn read_clipboard(state: State<'_, Desktop>) -> Result<String, String> {
-    clipboard(&state, arboard::Clipboard::get_text)
+    clipboard(&state.clipboard, arboard::Clipboard::get_text)
 }
 #[tauri::command]
 fn write_clipboard(state: State<'_, Desktop>, text: String) -> Result<(), String> {
-    clipboard(&state, |clipboard| clipboard.set_text(text))
+    clipboard(&state.clipboard, |clipboard| clipboard.set_text(text))
 }
 #[tauri::command]
 fn window_minimize(window: WebviewWindow) -> Result<(), String> {
@@ -970,7 +1070,17 @@ fn run_theme_cli(command: themes::CliCommand) -> Result<(), String> {
     }
 }
 
+fn app_navigation(url: &tauri::Url) -> bool {
+    #[cfg(windows)]
+    let (scheme, host) = ("http", "tauri.localhost");
+    #[cfg(not(windows))]
+    let (scheme, host) = ("tauri", "localhost");
+    url.scheme() == scheme && url.host_str() == Some(host) && url.port().is_none()
+        && url.username().is_empty() && url.password().is_none()
+}
+
 fn main() {
+    #[cfg(unix)]
     if let Some(socket) = env::var_os(askpass::SOCKET_ENV) {
         let answer = env::var(askpass::TOKEN_ENV)
             .ok()
@@ -982,6 +1092,7 @@ fn main() {
         }
         std::process::exit(1);
     }
+    #[cfg(target_os = "linux")]
     if env::args_os().nth(1).as_deref() == Some(std::ffi::OsStr::new(runtime::RUNTIME_ARG)) {
         let profile = env::args_os().nth(2).expect("terminal workspace path");
         rustix::process::setsid().expect("detach terminal runtime");
@@ -1023,11 +1134,13 @@ fn main() {
             preferences: OnceLock::new(),
             confirming_close: AtomicBool::new(false),
             git_writes: Mutex::default(),
+            #[cfg(unix)]
             askpass: Arc::default(),
             workspace: Mutex::default(),
             router: Router::new().expect("initialize local 9router client"),
             gallery_client: package_remote::client().expect("initialize package client"),
             theme_client: themes::remote::client().expect("initialize theme client"),
+            #[cfg(target_os = "linux")]
             cache: ToolCache::new(
                 env::var_os("XDG_CACHE_HOME")
                     .map(PathBuf::from)
@@ -1044,11 +1157,15 @@ fn main() {
                     .map_err(|e| e.to_string())?
                     .join("workspace-terminals.json");
                 let channel = state.subscription.clone();
-                Runtime::open(&path, &env::current_exe().map_err(|e| e.to_string())?, move |event| {
+                let publish = move |event| {
                     if let Some(channel) = channel.lock().unwrap().as_ref() {
                         let _ = channel.send(event);
                     }
-                })
+                };
+                #[cfg(target_os = "linux")]
+                return Runtime::open(&path, &env::current_exe().map_err(|e| e.to_string())?, publish);
+                #[cfg(not(target_os = "linux"))]
+                return Runtime::open(&path, launch, publish);
             })();
             let _ = state.sessions.set(runtime);
             let preferences = app
@@ -1065,7 +1182,7 @@ fn main() {
                 .first()
                 .expect("main window configuration");
             WebviewWindowBuilder::from_config(app, config)?
-                .on_navigation(|url| url.scheme() == "tauri" && url.host_str() == Some("localhost"))
+                .on_navigation(app_navigation)
                 .build()?;
             Ok(())
         })
@@ -1075,6 +1192,7 @@ fn main() {
                     let _ = window.emit("shumora-maximized", maximized);
                 }
             }
+            #[cfg(unix)]
             WindowEvent::Destroyed => window.state::<Desktop>().askpass.cancel_pending(),
             WindowEvent::CloseRequested { api, .. } => {
                 let state = window.state::<Desktop>();
@@ -1091,17 +1209,34 @@ fn main() {
                 if state.confirming_close.swap(true, Ordering::AcqRel) { return; }
                 let window = window.clone();
                 tauri::async_runtime::spawn_blocking(move || {
-                    const KEEP: &str = "Close window";
-                    const QUIT: &str = "Quit and stop terminals";
-                    let result = rfd::MessageDialog::new()
-                        .set_title("Close Shumora?")
-                        .set_description("Close the window to keep terminals running and reconnect when you reopen Shumora. After quitting, a runtime failure, or a reboot, previous processes cannot be reattached. Saved tabs reopen with fresh shells.")
-                        .set_buttons(rfd::MessageButtons::YesNoCancelCustom(KEEP.into(), QUIT.into(), "Cancel".into()))
-                        .show();
                     let state = window.state::<Desktop>();
-                    if let rfd::MessageDialogResult::Custom(action) = result {
-                        if action == KEEP { let _ = window.destroy(); }
-                        if action == QUIT {
+                    #[cfg(target_os = "linux")]
+                    {
+                        const KEEP: &str = "Close window";
+                        const QUIT: &str = "Quit and stop terminals";
+                        let result = rfd::MessageDialog::new()
+                            .set_title("Close Shumora?")
+                            .set_description("Close the window to keep terminals running and reconnect when you reopen Shumora. After quitting, a runtime failure, or a reboot, previous processes cannot be reattached. Saved tabs reopen with fresh shells.")
+                            .set_buttons(rfd::MessageButtons::YesNoCancelCustom(KEEP.into(), QUIT.into(), "Cancel".into()))
+                            .show();
+                        if let rfd::MessageDialogResult::Custom(action) = result {
+                            if action == KEEP { let _ = window.destroy(); }
+                            if action == QUIT {
+                                match state.runtime().and_then(|runtime| runtime.call::<()>(Request::Quit)) {
+                                    Ok(()) => { let _ = window.destroy(); }
+                                    Err(error) => { rfd::MessageDialog::new().set_title("Could not stop terminals").set_description(error).show(); }
+                                }
+                            }
+                        }
+                    }
+                    #[cfg(not(target_os = "linux"))]
+                    {
+                        let confirmed = rfd::MessageDialog::new()
+                            .set_title("Quit Shumora?")
+                            .set_description("This stops the running terminals. Saved tabs will reopen with fresh shells.")
+                            .set_buttons(rfd::MessageButtons::OkCancel)
+                            .show();
+                        if confirmed == rfd::MessageDialogResult::Ok {
                             match state.runtime().and_then(|runtime| runtime.call::<()>(Request::Quit)) {
                                 Ok(()) => { let _ = window.destroy(); }
                                 Err(error) => { rfd::MessageDialog::new().set_title("Could not stop terminals").set_description(error).show(); }
@@ -1156,14 +1291,20 @@ fn main() {
             choose_folder,
             session_list,
             import_electron_tabs,
+            export_workspace_preferences,
             session_subscribe,
             session_creation_folder,
             session_create,
             session_launch_profile,
             session_snapshot,
+            supports_saved_terminal_output,
+            #[cfg(target_os = "linux")]
             terminal_output_settings,
+            #[cfg(target_os = "linux")]
             configure_terminal_output,
+            #[cfg(target_os = "linux")]
             clear_saved_terminal_output,
+            #[cfg(target_os = "linux")]
             previous_terminal_output,
             session_input,
             session_resize,
@@ -1181,4 +1322,23 @@ fn main() {
         ])
         .run(tauri::generate_context!())
         .expect("run Shumora");
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod macos_tests {
+    use super::*;
+
+    #[test]
+    #[ignore = "requires an actual macOS desktop pasteboard"]
+    fn macos_clipboard_round_trip() {
+        let entry = Mutex::new(None);
+        let previous = clipboard(&entry, arboard::Clipboard::get_text).ok();
+        let marker = "Shumora pasteboard ✓";
+        clipboard(&entry, |clipboard| clipboard.set_text(marker)).unwrap();
+        let actual = clipboard(&entry, arboard::Clipboard::get_text).unwrap();
+        if let Some(previous) = previous {
+            clipboard(&entry, |clipboard| clipboard.set_text(previous)).unwrap();
+        }
+        assert_eq!(actual, marker);
+    }
 }
