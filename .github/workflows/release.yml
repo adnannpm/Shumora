@@ -133,7 +133,7 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          npx tauri build --features desktop --bundles appimage --config '{"bundle":{"createUpdaterArtifacts":true}}'
+          npx tauri build --features desktop --bundles appimage --config src-tauri/tauri.updater.conf.json
           appimage="$(ls src-tauri/target/release/bundle/appimage/*.AppImage)"
           test -s "$appimage"
           test -s "$appimage.sig"
@@ -219,7 +219,7 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           $ErrorActionPreference = 'Stop'
-          npx tauri build --features desktop --bundles nsis --config '{"bundle":{"createUpdaterArtifacts":true}}'
+          npx tauri build --features desktop --bundles nsis --config src-tauri/tauri.updater.conf.json
           if ($LASTEXITCODE -ne 0) { throw 'nsis bundling failed' }
           $setup = Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe
           if (!$setup) { throw 'NSIS installer is missing' }
