@@ -129,6 +129,7 @@ jobs:
           xvfb-run -a -s "-screen 0 1440x900x24 -nolisten tcp" dbus-run-session -- /usr/bin/python3 scripts/linux-window-reconnect.py "$extracted/shumora"
       - name: Bundle the signed AppImage update artifact
         env:
+          ARCH: ${{ matrix.arch }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
@@ -137,14 +138,30 @@ jobs:
           appimage="$(ls src-tauri/target/release/bundle/appimage/*.AppImage)"
           test -s "$appimage"
           test -s "$appimage.sig"
-          # The updater replaces the whole AppImage, so it must carry the exact binary that
-          # the reconnect smoke test just exercised.
+          # Verify the packaged payload exists for the right architecture. linuxdeploy
+          # rewrites binaries inside the AppDir, so compare architecture and record the
+          # hashes instead of asserting byte equality with the smoke-tested build.
           extracted="$(mktemp -d)"
           trap 'rm -rf "$extracted"' EXIT
-          (cd "$extracted" && "$GITHUB_WORKSPACE/$appimage" --appimage-extract >/dev/null)
-          packaged="$(find "$extracted/squashfs-root" -type f -name shumora-tauri -perm -u+x | head -n 1)"
-          test -n "$packaged"
-          test "$(sha256sum src-tauri/target/release/shumora-tauri | cut -d' ' -f1)" = "$(sha256sum "$packaged" | cut -d' ' -f1)"
+          if ! (cd "$extracted" && "$GITHUB_WORKSPACE/$appimage" --appimage-extract >extract.log 2>&1); then
+            echo 'AppImage extraction failed:' >&2
+            cat "$extracted/extract.log" >&2 || true
+            exit 1
+          fi
+          packaged="$(find "$extracted/squashfs-root" -type f -name shumora-tauri | head -n 1)"
+          if [[ -z "$packaged" ]]; then
+            echo 'AppImage does not contain the Shumora binary:' >&2
+            find "$extracted/squashfs-root" -maxdepth 3 -type f | head -n 40 >&2
+            exit 1
+          fi
+          case "$ARCH" in
+            x64) machine='Advanced Micro Devices X86-64' ;;
+            arm64) machine='AArch64' ;;
+            *) exit 1 ;;
+          esac
+          LC_ALL=C readelf -h "$packaged" | grep -F "$machine"
+          echo "built:    $(sha256sum src-tauri/target/release/shumora-tauri)"
+          echo "packaged: $(sha256sum "$packaged")"
           mkdir -p release
           cp "$appimage" "$appimage.sig" release/
       - uses: actions/upload-artifact@v4

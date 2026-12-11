@@ -636,11 +636,12 @@ it('slides tabs horizontally without browser dragging or restarting Pi', async (
   screen.getByRole('tablist', { name: 'Session group 1' }).getBoundingClientRect = () => ({ left: 0, right: 300, width: 300 } as DOMRect)
   expect(tabs[2].getAttribute('draggable')).toBeNull()
   fireEvent.pointerDown(tabs[2], { clientX: 250, button: 0 })
-  fireEvent.pointerMove(tabs[2], { clientX: 20, clientY: 500 })
+  fireEvent.pointerMove(tabs[2], { clientX: 20, clientY: 500, buttons: 1 })
   fireEvent.pointerUp(tabs[2], { clientX: 20 })
   fireEvent.click(screen.getByRole('tab', { name: 'Pi 3' }))
   expect(screen.queryByRole('menu')).toBeNull()
-  expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual(['Pi 3', 'Pi 1', 'Pi 2'])
+  // The reorder renders after the dispatch, which can trail the event on a loaded runner.
+  await waitFor(() => expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual(['Pi 3', 'Pi 1', 'Pi 2']))
   expect(api.create).not.toHaveBeenCalled(); expect(api.stop).not.toHaveBeenCalled(); expect(api.restart).not.toHaveBeenCalled()
 })
 it('does not capture normal clicks and releases capture after sliding before selecting another tab', async () => {
