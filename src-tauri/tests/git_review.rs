@@ -21,6 +21,7 @@ fn reflects_index_and_worktree_independently_using_literal_paths() {
     git(&["init", "--initial-branch=main"]);
     git(&["config", "user.email", "test@example.invalid"]);
     git(&["config", "user.name", "Shumora Test"]);
+    git(&["config", "core.autocrlf", "false"]);
     let file = "literal [name].txt";
     fs::write(repo.join(file), "base\n").unwrap();
     git(&["add", "--", file]);
@@ -82,7 +83,7 @@ fn reflects_index_and_worktree_independently_using_literal_paths() {
         Ok(())
     })
     .unwrap();
-    assert_eq!(trashed, Some(repo.join("new.txt")));
+    assert_eq!(trashed.unwrap().canonicalize().unwrap(), repo.join("new.txt").canonicalize().unwrap());
     assert!(switch_branch(&repo, "--detach", SwitchOptions::default()).is_err());
     let result = switch_branch(
         &repo,

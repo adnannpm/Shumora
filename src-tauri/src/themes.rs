@@ -134,6 +134,10 @@ pub enum CliCommand {
 }
 
 fn config_dir() -> PathBuf {
+    #[cfg(windows)]
+    if let Some(config) = env::var_os("APPDATA").map(PathBuf::from).filter(|p| p.is_absolute()) {
+        return config.join("shumora");
+    }
     env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .filter(|path| path.is_absolute())

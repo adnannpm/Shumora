@@ -60,13 +60,46 @@ jobs:
           NO_AT_BRIDGE: "0"
           WEBKIT_DISABLE_COMPOSITING_MODE: "1"
         run: xvfb-run -a -s "-screen 0 1440x900x24 -nolisten tcp" dbus-run-session -- /usr/bin/python3 scripts/linux-window-reconnect.py src-tauri/target/debug/shumora-tauri
+  macos-preview:
+    name: Validate macOS desktop (Apple silicon)
+    runs-on: macos-15
+    timeout-minutes: 35
+    env:
+      MACOSX_DEPLOYMENT_TARGET: '13.0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Verify the native Apple silicon runner
+        run: test "$(uname -m)" = arm64
+      - run: npm ci
+      - run: npm test
+      - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
+      - run: npm run dist
+      - name: Verify the native desktop pasteboard
+        run: cargo test --locked --manifest-path src-tauri/Cargo.toml --release --features custom-protocol --bin shumora-tauri macos_clipboard_round_trip -- --ignored
+      - name: Package and launch the Apple silicon preview
+        run: |
+          bash scripts/macos-preview-bundle.sh
+          bash scripts/macos-preview-smoke.sh preview/Shumora-preview-macos-arm64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Shumora-preview-macos-arm64
+          path: preview/Shumora-preview-macos-arm64.zip
+          if-no-files-found: error
   # Preserve the required check name while aggregating all release platforms.
   verify:
-    needs: [platform]
+    needs: [platform, macos-preview]
     if: always()
     runs-on: ubuntu-24.04
     steps:
       - name: Require every platform to pass
         env:
           RESULT: ${{ needs.platform.result }}
-        run: test "$RESULT" = success
+          MACOS_RESULT: ${{ needs.macos-preview.result }}
+        run: test "$RESULT" = success && test "$MACOS_RESULT" = success

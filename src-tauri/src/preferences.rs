@@ -24,7 +24,8 @@ impl LauncherProfile {
         }
         if self.executable.trim().is_empty()
             || self.executable.chars().any(char::is_control)
-            || (!Path::new(&self.executable).is_absolute() && self.executable.contains('/'))
+            || (!Path::new(&self.executable).is_absolute()
+                && Path::new(&self.executable).file_name() != Some(self.executable.as_ref()))
         {
             return Err("Enter an executable name or an absolute path.".into());
         }

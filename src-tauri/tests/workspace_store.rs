@@ -15,13 +15,13 @@ fn round_trips_terminal_metadata_and_refuses_corrupt_profiles_without_rewriting(
     let tab = SavedSession {
         id: "id-one".into(),
         name: "Saved tab".into(),
-        cwd: PathBuf::from("/tmp"),
+        cwd: dir.clone(),
     };
     save(&path, std::slice::from_ref(&tab)).unwrap();
     let json: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
     assert_eq!(
         json,
-        serde_json::json!([{ "id": "id-one", "name": "Saved tab", "cwd": "/tmp" }])
+        serde_json::json!([{ "id": "id-one", "name": "Saved tab", "cwd": dir }])
     );
     assert_eq!(load(&path).unwrap(), Some(vec![tab]));
     fs::write(&path, b"not json").unwrap();
@@ -36,13 +36,15 @@ fn imports_legacy_tab_metadata_without_touching_source_or_replacing_destination(
     fs::create_dir(&dir).unwrap();
     let source = dir.join("source.json");
     let dest = dir.join("target.json");
-    let old = br#"[{"id":"first","name":"Old tab","cwd":"/tmp","agent":"opencode"}]"#;
-    fs::write(&source, old).unwrap();
+    let old = serde_json::to_vec(&json!([{
+        "id": "first", "name": "Old tab", "cwd": dir, "agent": "opencode"
+    }])).unwrap();
+    fs::write(&source, &old).unwrap();
     assert_eq!(import_legacy(&source, &dest).unwrap(), 1);
     let json: serde_json::Value = serde_json::from_slice(&fs::read(&dest).unwrap()).unwrap();
     assert_eq!(
         json,
-        serde_json::json!([{ "id": "first", "name": "Old tab", "cwd": "/tmp" }])
+        serde_json::json!([{ "id": "first", "name": "Old tab", "cwd": dir }])
     );
     assert_eq!(fs::read(&source).unwrap(), old);
     let original = fs::read(&dest).unwrap();
@@ -91,7 +93,7 @@ impl Drop for ProfileFixture {
 
 fn workspace(name: &str) -> Workspace {
     serde_json::from_value(json!({
-        "tabs": [{ "id": "a", "name": name, "cwd": "/tmp", "output": "terminal buffer", "credential": "test-secret" }],
+        "tabs": [{ "id": "a", "name": name, "cwd": std::env::temp_dir(), "output": "terminal buffer", "credential": "test-secret" }],
         "layout": {
             "active": "work",
             "spaces": [{
@@ -184,7 +186,7 @@ fn a_corrupt_layout_preserves_valid_tab_metadata_and_has_no_backup_on_first_star
     let corrupt = json!({
         "version": 1,
         "workspace": {
-            "tabs": [{ "id": "a", "name": "Existing tab", "cwd": "/tmp" }],
+            "tabs": [{ "id": "a", "name": "Existing tab", "cwd": fixture.0 }],
             "layout": { "active": "missing", "spaces": [] }
         }
     })
