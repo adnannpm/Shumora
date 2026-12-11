@@ -14,9 +14,16 @@ export function validateVersion(version) {
 
 function checkSignature(signature, platform) {
   const text = typeof signature === 'string' ? signature.trim() : ''
-  const [comment, body] = text.split('\n')
-  if (!comment?.startsWith('untrusted comment:') || !body) throw new Error(`${platform}: signature file is not a minisign signature`)
-  if (!/^[A-Za-z0-9+/]+=*$/.test(body)) throw new Error(`${platform}: signature payload is not base64`)
+  // Tauri writes the .sig file as a single base64 blob that wraps the minisign
+  // signature document, and latest.json expects that exact string.
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(text)) throw new Error(`${platform}: signature must be one base64 blob`)
+  let decoded = ''
+  try {
+    decoded = Buffer.from(text, 'base64').toString('utf8')
+  } catch {
+    throw new Error(`${platform}: signature is not readable base64`)
+  }
+  if (!decoded.startsWith('untrusted comment:')) throw new Error(`${platform}: signature is not a minisign signature`)
   return text
 }
 

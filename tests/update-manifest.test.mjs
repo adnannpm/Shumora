@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process'
 import { expect, it } from 'vitest'
 import { buildUpdateManifest, platformKeys } from '../scripts/update-manifest.mjs'
 
-const signature = 'untrusted comment: signature from minisign secret key\nRWQ+exampleSignaturePayload09=\n'
+const signature = Buffer.from('untrusted comment: signature from tauri secret key\nRWQ+exampleSignaturePayload09=\n', 'utf8').toString('base64')
 const asset = 'Shumora_2.0.0_amd64.AppImage'
 const url = `https://github.com/adnannpm/Shumora/releases/download/v2.0.0/${asset}`
 const notes = '# Shumora 2.0.0\n\n- Initial release.\n'
@@ -33,7 +33,7 @@ it('rejects a manifest that could not be verified or installed', () => {
   expect(() => buildUpdateManifest({ ...base, platforms: {} })).toThrow(/platform/)
   expect(() => buildUpdateManifest({ ...base, platforms: { 'linux-arm64': { url, signature } } })).toThrow(/Unknown updater platform/)
   expect(() => buildUpdateManifest({ ...base, platforms: { 'linux-x86_64': { url: 'http://example.test/a.AppImage', signature } } })).toThrow(/https/)
-  expect(() => buildUpdateManifest({ ...base, platforms: { 'linux-x86_64': { url, signature: 'not-a-signature' } } })).toThrow(/minisign/)
+  expect(() => buildUpdateManifest({ ...base, platforms: { 'linux-x86_64': { url, signature: 'not-a-signature' } } })).toThrow(/base64/)
   expect(() => buildUpdateManifest({ ...base, platforms: { 'linux-x86_64': { url: 'https://example.test/signed%20name.AppImage', signature } } })).toThrow(/invalid asset name|not encoded|encoded/)
   expect(() => buildUpdateManifest({ ...base, pubDate: 'not a date', platforms: { 'linux-x86_64': { url, signature } } })).toThrow(/ISO/)
 })
