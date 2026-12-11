@@ -145,12 +145,16 @@ struct Entry {
     session: Session,
     custom_command: Option<CommandBuilder>,
     output: History,
+    #[cfg(target_os = "linux")]
+    saved_output: crate::saved_terminal_output::PlainOutput,
     seq: u64,
     process: Option<Arc<Process>>,
 }
 #[derive(Default)]
 struct State {
     entries: Vec<Entry>,
+    #[cfg(target_os = "linux")]
+    saved_output_limit: usize,
     listeners: Vec<SyncSender<Event>>,
     next_names: std::collections::HashMap<Agent, u64>,
 }
@@ -304,6 +308,8 @@ impl Sessions {
                 },
                 custom_command,
                 output: History::new(self.history_limit),
+                #[cfg(target_os = "linux")]
+                saved_output: Default::default(),
                 seq: 0,
                 process: None,
             });
@@ -336,6 +342,8 @@ impl Sessions {
                     },
                     custom_command: None,
                     output: History::new(self.history_limit),
+                    #[cfg(target_os = "linux")]
+                    saved_output: Default::default(),
                     seq: 0,
                     process: None,
                 });
@@ -510,6 +518,24 @@ impl Sessions {
         state.emit(Event::Removed { id: id.to_owned() });
         Ok(true)
     }
+    #[cfg(target_os = "linux")]
+    pub(crate) fn set_saved_output_limit(&self, limit: usize, clear: bool) {
+        let mut state = self.state.lock().unwrap();
+        state.saved_output_limit = limit;
+        for entry in &mut state.entries {
+            entry.saved_output.resize(if clear { 0 } else { limit });
+        }
+    }
+    #[cfg(target_os = "linux")]
+    pub(crate) fn saved_output(&self) -> std::collections::BTreeMap<String, String> {
+        self.state
+            .lock()
+            .unwrap()
+            .entries
+            .iter()
+            .map(|entry| (entry.session.id.clone(), entry.saved_output.text()))
+            .collect()
+    }
     pub fn shutdown(&self) {
         let _gate = self.lifecycle.lock().unwrap();
         for session in self.list() {
@@ -551,6 +577,8 @@ fn pump(
                 return;
             };
             let mut state = state.lock().unwrap();
+            #[cfg(target_os = "linux")]
+            let saved_output_limit = state.saved_output_limit;
             let Ok(entry) = state.entry(&session.id) else {
                 return;
             };
@@ -574,6 +602,8 @@ fn pump(
             });
             if !data.is_empty() {
                 entry.output.push(&data);
+                #[cfg(target_os = "linux")]
+                entry.saved_output.record(&data, saved_output_limit);
                 entry.seq += 1;
                 let seq = entry.seq;
                 state.emit(Event::Data {
