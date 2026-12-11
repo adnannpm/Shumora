@@ -3,43 +3,16 @@
   "productName": "Shumora",
   "version": "2.0.0",
   "identifier": "dev.piworkspace.desktop.tauri-preview",
-  "build": {
-    "frontendDist": "../out/tauri-renderer"
-  },
+  "build": { "frontendDist": "../out/tauri-renderer" },
   "app": {
-    "windows": [
-      {
-        "label": "main",
-        "create": false,
-        "title": "Shumora",
-        "width": 1360,
-        "height": 860,
-        "minWidth": 800,
-        "minHeight": 540,
-        "decorations": false
-      }
-    ],
+    "windows": [{
+      "label": "main", "create": false, "title": "Shumora", "width": 1360, "height": 860,
+      "minWidth": 800, "minHeight": 540, "decorations": false
+    }],
     "security": {
-      "capabilities": [
-        {
-          "identifier": "preview",
-          "windows": [
-            "main"
-          ],
-          "permissions": [
-            "core:event:allow-listen",
-            "core:event:allow-unlisten"
-          ]
-        }
-      ],
+      "capabilities": [{ "identifier": "preview", "windows": ["main"], "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"] }],
       "csp": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' https:; connect-src 'self' ipc: http://ipc.localhost"
     }
   },
-  "bundle": {
-    "active": false,
-    "icon": [
-      "../resources/icons/icon.png",
-      "../resources/icons/icon.ico"
-    ]
-  }
+  "bundle": { "active": false, "icon": ["../resources/icons/icon.png", "../resources/icons/icon.ico"] }
 }
