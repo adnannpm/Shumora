@@ -5,6 +5,58 @@ import type { ScrollbackSnapshot } from './terminal-engine'
 import { useLanguage } from './Language'
 import { getTerminalAppearance } from './theme'
 
+function lineStart(text: string, offset: number) {
+  return offset === 0 ? 0 : text.lastIndexOf('\n', offset - 1) + 1
+}
+
+function lineEnd(text: string, offset: number) {
+  const end = text.indexOf('\n', offset)
+  return end === -1 ? text.length : end
+}
+
+function moveSelection(field: HTMLTextAreaElement, key: string, extend: boolean) {
+  const { value, selectionDirection, selectionStart, selectionEnd } = field
+  const backward = selectionDirection === 'backward'
+  const anchor = backward ? selectionEnd : selectionStart
+  const caret = backward ? selectionStart : selectionEnd
+  const start = lineStart(value, caret)
+  const end = lineEnd(value, caret)
+  let next = caret
+  switch (key) {
+    case 'Home': next = start; break
+    case 'End': next = end; break
+    case 'ArrowLeft': {
+      const low = value.charCodeAt(caret - 1)
+      next = !extend && selectionStart !== selectionEnd ? selectionStart : Math.max(0, caret - (low >= 0xdc00 && low <= 0xdfff ? 2 : 1))
+      break
+    }
+    case 'ArrowRight':
+      next = !extend && selectionStart !== selectionEnd ? selectionEnd : Math.min(value.length, caret + ((value.codePointAt(caret) ?? 0) > 0xffff ? 2 : 1))
+      break
+    case 'ArrowUp':
+    case 'ArrowDown': {
+      const up = key === 'ArrowUp'
+      if (up ? start === 0 : end === value.length) {
+        next = up ? 0 : value.length
+        break
+      }
+      const adjacent = up ? lineStart(value, start - 1) : end + 1
+      const column = Array.from(value.slice(start, caret)).length
+      next = adjacent + Array.from(value.slice(adjacent, lineEnd(value, adjacent))).slice(0, column).join('').length
+      break
+    }
+    default: return false
+  }
+  field.setSelectionRange(extend ? Math.min(anchor, next) : next, extend ? Math.max(anchor, next) : next, next < anchor ? 'backward' : 'forward')
+  const height = Number.parseFloat(getComputedStyle(field).lineHeight)
+  if (Number.isFinite(height)) {
+    const top = (value.slice(0, next).match(/\n/g)?.length ?? 0) * height
+    if (top < field.scrollTop) field.scrollTop = top
+    else if (top + height > field.scrollTop + field.clientHeight) field.scrollTop = top + height - field.clientHeight
+  }
+  return true
+}
+
 export function PaneCopyMode({ snapshot, close, copy }: {
   snapshot: ScrollbackSnapshot
   close: () => void
@@ -44,7 +96,7 @@ export function PaneCopyMode({ snapshot, close, copy }: {
 
   function handleKey(event: KeyboardEvent<HTMLDivElement>) {
     // Never let read-only navigation reach the terminal, including Escape when
-    // focus is on a copy-mode button. Native text movement/selection still runs.
+    // focus is on a copy-mode button.
     event.stopPropagation()
     if (event.nativeEvent.isComposing) return
     if (event.key === 'Escape') {
@@ -54,6 +106,11 @@ export function PaneCopyMode({ snapshot, close, copy }: {
     }
     const textarea = field.current
     if (!textarea || event.target !== textarea) return
+    // Chromium does not move the caret with arrow keys in a read-only textarea.
+    if (!event.ctrlKey && !event.metaKey && !event.altKey && moveSelection(textarea, event.key, event.shiftKey)) {
+      event.preventDefault()
+      return
+    }
     const key = event.key.toLowerCase()
     if ((event.ctrlKey || event.metaKey) && !event.altKey && key === 'c') {
       event.preventDefault()
@@ -62,9 +119,7 @@ export function PaneCopyMode({ snapshot, close, copy }: {
     if (!event.ctrlKey && !event.metaKey && !event.altKey && key === 'v') {
       event.preventDefault()
       const caret = textarea.selectionDirection === 'backward' ? textarea.selectionStart : textarea.selectionEnd
-      const start = caret === 0 ? 0 : textarea.value.lastIndexOf('\n', caret - 1) + 1
-      const end = textarea.value.indexOf('\n', caret)
-      textarea.setSelectionRange(start, end === -1 ? textarea.value.length : end)
+      textarea.setSelectionRange(lineStart(textarea.value, caret), lineEnd(textarea.value, caret))
     }
   }
 
