@@ -77,7 +77,13 @@ export type WorkspaceOpen =
   | { status: 'ready'; sessions: Session[]; layout: unknown; useLegacy: boolean }
   | { status: 'recovery'; savedAt: number | null }
 
+export interface TerminalOutputSettings { enabled: boolean; limitKib: number }
+
 export interface WorkspaceAPI {
+  terminalOutputSettings?(): Promise<TerminalOutputSettings>
+  configureTerminalOutput?(settings: TerminalOutputSettings): Promise<void>
+  clearSavedTerminalOutput?(): Promise<void>
+  previousTerminalOutput?(id: string): Promise<string | null>
   openWorkspace?(legacyInvalid: boolean, choice?: WorkspaceRecoveryChoice): Promise<WorkspaceOpen>
   saveWorkspaceLayout?(layout: unknown): Promise<void>
   routerAuth?: RouterAuthAPI

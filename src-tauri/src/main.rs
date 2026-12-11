@@ -8,6 +8,7 @@ use shumora_tauri::{
     preferences::{AgentStatus, LauncherProfile, Preferences},
     router::Router,
     runtime::{self, Request, Runtime},
+    saved_terminal_output::OutputSettings,
     sessions::{Agent, Event, Session, Sessions, Snapshot, Status},
     terminal_appearance::{self, TerminalAppearance},
     themes::{self, ThemeManifest, ThemeRegistry},
@@ -814,6 +815,32 @@ fn session_launch_profile(
     Ok(session)
 }
 #[tauri::command]
+fn terminal_output_settings(state: State<'_, Desktop>) -> Result<OutputSettings, String> {
+    state.runtime()?.call(Request::OutputSettings)
+}
+#[tauri::command]
+fn configure_terminal_output(
+    state: State<'_, Desktop>,
+    settings: OutputSettings,
+) -> Result<(), String> {
+    state.runtime()?.call(Request::ConfigureOutput(settings))
+}
+#[tauri::command]
+fn clear_saved_terminal_output(state: State<'_, Desktop>) -> Result<(), String> {
+    state.runtime()?.call(Request::ClearSavedOutput)
+}
+#[tauri::command]
+fn previous_terminal_output(
+    state: State<'_, Desktop>,
+    id: String,
+) -> Result<Option<String>, String> {
+    let runtime = state.runtime()?;
+    if !runtime.supports_saved_output() {
+        return Ok(None);
+    }
+    runtime.call(Request::PreviousOutput(id))
+}
+#[tauri::command]
 fn session_snapshot(state: State<'_, Desktop>, id: String) -> Result<Snapshot, String> {
     state.runtime()?.snapshot(id)
 }
@@ -1134,6 +1161,10 @@ fn main() {
             session_create,
             session_launch_profile,
             session_snapshot,
+            terminal_output_settings,
+            configure_terminal_output,
+            clear_saved_terminal_output,
+            previous_terminal_output,
             session_input,
             session_resize,
             session_stop,
