@@ -1,5 +1,10 @@
 // Application-owned copy only. Terminal output, user content and remote metadata stay untouched.
 export const indonesian: Record<string, string> = {
+  'Agent Inbox': 'Kotak masuk agen',
+  'Sessions needing attention: {number}': 'Sesi yang memerlukan perhatian: {number}',
+  'Recently completed': 'Baru selesai',
+  'No agents need attention': 'Tidak ada agen yang memerlukan perhatian',
+  'Waiting agents, errors, and unread completions appear here.': 'Agen yang menunggu, galat, dan pekerjaan selesai yang belum dibaca muncul di sini.',
   'Themes': 'Tema',
   'Theme extensions': 'Ekstensi tema',
   'Browse UI themes from the Shumora registry, install by package name or GitHub repo, or import a local JSON theme.': 'Jelajahi tema UI dari registry Shumora, pasang lewat nama paket atau repo GitHub, atau impor file tema JSON lokal.',
