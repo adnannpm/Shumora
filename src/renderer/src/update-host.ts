@@ -31,7 +31,12 @@ export function createUpdateController(driver: UpdateDriver, currentVersion: str
     state = { ...state, ...change }
     for (const listener of listeners) listener({ ...state })
   }
-  const fail = (error: unknown) => set({ status: 'error', error: error instanceof Error ? error.message : String(error), percent: undefined })
+  // The updater reports every non-2xx response with the same message, including
+  // the window before the first updater manifest is published. Name both causes.
+  const explain = (message: string) => /did not respond with a successful status code/i.test(message)
+    ? 'No updater manifest is published yet, or the update service is unavailable.'
+    : message
+  const fail = (error: unknown) => set({ status: 'error', error: explain(error instanceof Error ? error.message : String(error)), percent: undefined })
 
   return {
     status: async () => ({ ...state }),

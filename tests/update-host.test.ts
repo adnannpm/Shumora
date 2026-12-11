@@ -61,6 +61,16 @@ it('surfaces download failures without leaving the state stuck', async () => {
   await expect(api.install()).rejects.toThrow()
 })
 
+it('explains a missing updater manifest instead of repeating the transport error', async () => {
+  const api = createUpdateController({
+    check: async () => { throw new Error('update endpoint did not respond with a successful status code') },
+    relaunch: async () => {},
+    stopSessions: async () => {}
+  }, '2.0.0')
+  await api.check()
+  expect(await api.status()).toMatchObject({ status: 'error', error: 'No updater manifest is published yet, or the update service is unavailable.' })
+})
+
 it('ignores a second check while one is running', async () => {
   let resolved = 0
   const slow: UpdateDriver = {
