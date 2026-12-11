@@ -10,14 +10,15 @@ it('validates the same Tauri Linux target that the release workflow builds', () 
     { os: 'ubuntu-24.04', platform: 'linux', arch: 'x64' },
     { os: 'ubuntu-24.04-arm', platform: 'linux', arch: 'arm64' }
   ])
-  expect(ci.jobs.platform.strategy.matrix.include).toEqual(release.jobs.build.strategy.matrix.include)
+  const releaseTargets = release.jobs['build-linux'].strategy.matrix.include.map((target: { os: string; arch: string }) => ({ os: target.os, arch: target.arch }))
+  expect(ci.jobs.platform.strategy.matrix.include.map((target: { os: string; arch: string }) => ({ os: target.os, arch: target.arch }))).toEqual(releaseTargets)
   expect(ci.jobs.platform.strategy['fail-fast']).toBe(false)
   const commands = ci.jobs.platform.steps.map((step: { run?: string }) => step.run || '').join('\n')
   expect(commands).toContain('npm ci')
   expect(commands).toContain('npm test')
   expect(commands).toContain('npm run build')
   expect(commands).toContain('cargo test --locked --manifest-path src-tauri/Cargo.toml')
-  const releaseCommands = release.jobs.build.steps.map((step: { run?: string }) => step.run || '').join('\n')
+  const releaseCommands = release.jobs['build-linux'].steps.map((step: { run?: string }) => step.run || '').join('\n')
   expect(releaseCommands).toContain('npm run dist')
   expect(releaseCommands).toContain('src-tauri/target/release/shumora-tauri')
   for (const steps of [commands, releaseCommands]) {
@@ -68,14 +69,16 @@ it('qualifies and packages the Apple silicon macOS preview', () => {
 
 it('smoke-tests each architecture archive and does not publish a partial release', () => {
   const release = workflow('release')
-  const build = release.jobs.build.steps
+  const build = release.jobs['build-linux'].steps
   const archive = build.find((step: { name?: string }) => step.name === 'Archive the approved Linux build')
   const smoke = build.find((step: { name?: string }) => step.name === 'Smoke-test the extracted release archive')
-  expect(archive.run).toContain('Shumora-$VERSION-$PLATFORM-$ARCH.tar.gz')
+  expect(archive.run).toContain('Shumora-$VERSION-linux-$ARCH.tar.gz')
   expect(smoke.env.ARCH).toBe('${{ matrix.arch }}')
   expect(smoke.run).toContain('scripts/linux-window-reconnect.py "$extracted/shumora"')
   expect(build.indexOf(smoke)).toBeLessThan(build.findIndex((step: { uses?: string }) => step.uses?.startsWith('actions/upload-artifact@')))
-  expect(release.jobs.publish.needs).toContain('build')
+  expect(release.jobs.publish.needs).toContain('build-linux')
+  expect(release.jobs.publish.needs).toContain('build-windows')
+  expect(release.jobs.publish.needs).toContain('build-macos')
   const publish = release.jobs.publish.steps.at(-1).run
   expect(publish).toContain('for arch in x64 arm64')
   expect(publish).toContain('test -s "$asset"')

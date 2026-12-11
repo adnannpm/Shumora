@@ -1,6 +1,6 @@
 # macOS Apple silicon desktop preview
 
-Use an Apple silicon Mac with macOS 13 or newer. The CI job verifies the architecture on a native macOS runner and, after tests pass, makes an ad-hoc-signed `Shumora-preview-macos-arm64.zip` artifact. Extract it to get `Shumora.app`. These artifacts are for testing, not official Gatekeeper-ready distribution.
+Use an Apple silicon Mac with macOS 13 or newer. Release assets are published as `Shumora-<version>-macos-arm64.zip` and `Shumora-<version>-macos-x64.zip`; extract either to get `Shumora.app`. The CI job also verifies each architecture on a native macOS runner and produces a `Shumora-preview-macos-arm64` artifact for testing the current branch. Bundles are ad-hoc signed, not notarized, and are not Gatekeeper-ready distribution.
 
 For a local package, install Node.js 22.19+, Rust 1.92+ for `aarch64-apple-darwin`, and Xcode Command Line Tools. Run from the repository root:
 

@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest'
+import { readFileSync, existsSync } from 'node:fs'
 import { validateRelease, parseVersion, updateNativeVersions } from '../scripts/release-utils.mjs'
 it('requires a stable explicit version and a strictly higher version for preparation', () => {
   expect(parseVersion('0.2.0')).toEqual([0, 2, 0])
@@ -14,6 +15,23 @@ it('updates only Shumora native versions and refuses mismatched metadata', () =>
   expect(updated.lock).toBe(lock.replace('"shumora-tauri"\nversion = "1.3.5"', '"shumora-tauri"\nversion = "2.0.0"'))
   expect(updated.tauri).toEqual({ version: '2.0.0', identifier: 'unchanged' })
   expect(() => updateNativeVersions({ cargo, lock, tauri }, '1.3.4', '2.0.0')).toThrow(/version/i)
+})
+
+it('publishes Linux, Windows and macOS assets from the release workflow', () => {
+  const workflow = readFileSync('.github/workflows/release.yml', 'utf8')
+  expect(workflow).toContain('ubuntu-24.04-arm')
+  expect(workflow).toContain('runs-on: windows-2022')
+  expect(workflow).toContain('macos-15-intel')
+  expect(workflow).toContain('macos-15\n')
+  expect(workflow).toContain('release/Shumora-$env:VERSION-windows-x64.zip')
+  expect(workflow).toContain('Shumora-$VERSION-macos-$ARCH.zip')
+  expect(workflow).toContain('Shumora-$VERSION-linux-$ARCH.tar.gz')
+  expect(workflow).toContain("for target in windows-x64 macos-arm64 macos-x64; do")
+  expect(workflow).toContain('for arch in x64 arm64; do')
+  expect(workflow).toContain('needs: [authorize, build-linux, build-windows, build-macos]')
+  expect(existsSync('scripts/macos-release-bundle.sh')).toBe(true)
+  expect(existsSync('scripts/macos-preview-smoke.sh')).toBe(true)
+  expect(existsSync('scripts/windows-window-smoke.ps1')).toBe(true)
 })
 
 it('rejects unfinished notes and accepts ready notes unchanged', () => {
