@@ -23,7 +23,24 @@ export function TerminalPane({ session, visible, focused, zoomed = false, autoFo
   const engineRef = useRef<Awaited<ReturnType<typeof createTerminalEngine>>>(undefined)
   const fit = useRef<(() => void) | null>(null)
   const [error, setError] = useState('')
+  const [resumeError, setResumeError] = useState('')
+  const [resumeBusy, setResumeBusy] = useState(false)
   const [waitingForOutput, setWaitingForOutput] = useState(true)
+  const waitingForChoice = !!session.resume && session.status !== 'running'
+  async function launchSavedSession(mode: 'resume' | 'shell') {
+    if (resumeBusy || !waitingForChoice) return
+    const action = mode === 'resume' ? window.workspace.resumeClaude : window.workspace.openRegularShell
+    if (!action) return
+    setResumeBusy(true)
+    setResumeError('')
+    try {
+      await action(session.id)
+    } catch (error) {
+      setResumeError(String(error))
+    } finally {
+      setResumeBusy(false)
+    }
+  }
   const running = useRef(session.status === 'running')
   useEffect(() => {
     running.current = session.status === 'running'
@@ -181,8 +198,20 @@ export function TerminalPane({ session, visible, focused, zoomed = false, autoFo
         setSearchOpen(false)
         if (!autoFocusBlocked) searchTerminal.focus()
       }} />}
+    {waitingForChoice && <div className="exit-note">
+      <p>{session.resume?.agent === 'claude'
+        ? t('This tab has a saved Claude Code conversation.')
+        : t('This tab’s saved conversation is not supported.')}</p>
+      <div className="flex flex-wrap gap-2">
+        {session.resume?.agent === 'claude' && window.workspace.resumeClaude && <Button size="sm" variant="outline"
+          disabled={resumeBusy} onClick={() => void launchSavedSession('resume')}>{t('Resume Claude Code')}</Button>}
+        {window.workspace.openRegularShell && <Button size="sm" variant="outline"
+          disabled={resumeBusy} onClick={() => void launchSavedSession('shell')}>{t('Open regular shell')}</Button>}
+      </div>
+      {resumeError && <p role="alert">{resumeError}</p>}
+    </div>}
     {(session.error || error) && <div className="terminal-error" role="alert"><strong>{t("Session needs attention")}</strong><p>{session.error || error}</p></div>}
-    {session.status === 'exited' && <div className="exit-note">{t("Process exited")}{session.exitCode !== undefined ? ` (code ${session.exitCode})` : ''}</div>}
+    {session.status === 'exited' && !waitingForChoice && <div className="exit-note">{t("Process exited")}{session.exitCode !== undefined ? ` (code ${session.exitCode})` : ''}</div>}
     <div className="terminal-host" ref={host} />
     {waitingForOutput && session.status === 'running' && !session.error && !error && <div className="terminal-startup-loading"><span className="terminal-loading-spinner" role="progressbar" aria-label={t('Loading terminal')} /></div>}
   </section>

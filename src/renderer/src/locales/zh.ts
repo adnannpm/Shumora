@@ -1,5 +1,9 @@
 // Simplified Chinese UI copy. User content, package metadata and terminal output stay untouched.
 export const chinese: Record<string, string> = {
+  'This tab has a saved Claude Code conversation.': '此标签页有一个已保存的 Claude Code 会话。',
+  'This tab’s saved conversation is not supported.': '不支持此标签页中已保存的会话。',
+  'Resume Claude Code': '继续 Claude Code',
+  'Open regular shell': '打开普通终端',
   "Installed theme extension": "已安装的主题扩展",
   "Portable workspace preferences": "可移植的工作区偏好",
   "Include the language, built-in theme, terminal font and size, and keyboard shortcuts. Excludes sessions, folders, terminal output, credentials, custom themes, and launcher profiles.": "包含语言、内置主题、终端字体及大小和键盘快捷键。不包含会话、文件夹、终端输出、凭据、自定义主题和启动器配置。",

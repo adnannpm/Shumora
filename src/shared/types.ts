@@ -9,6 +9,7 @@ export interface Session {
   status: 'running' | 'exited' | 'error'
   generation: number
   activity?: AgentActivity
+  resume?: { agent: Session['agent']; sessionId: string }
   error?: string
   exitCode?: number
 }
@@ -104,6 +105,8 @@ export interface WorkspaceAPI {
   close(id: string): Promise<boolean>
   stop(id: string): Promise<void>
   restart(id: string): Promise<Session>
+  resumeClaude?(id: string): Promise<Session>
+  openRegularShell?(id: string): Promise<Session>
   rename(id: string, name: string): Promise<Session>
   folder(): Promise<string>
   chooseFolder(defaultPath?: string): Promise<string | null>

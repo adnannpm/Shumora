@@ -974,6 +974,20 @@ fn session_restart(state: State<'_, Desktop>, id: String) -> Result<Session, Str
     state.runtime()?.call(Request::Restart(id))
 }
 #[tauri::command]
+fn session_resume_claude(state: State<'_, Desktop>, id: String) -> Result<Session, String> {
+    let current = state.editable_tabs()?;
+    let session = state.runtime()?.call(Request::ResumeClaude(id))?;
+    state.save_tabs(&current)?;
+    Ok(session)
+}
+#[tauri::command]
+fn session_open_regular_shell(state: State<'_, Desktop>, id: String) -> Result<Session, String> {
+    let current = state.editable_tabs()?;
+    let session = state.runtime()?.call(Request::OpenRegularShell(id))?;
+    state.save_tabs(&current)?;
+    Ok(session)
+}
+#[tauri::command]
 fn session_rename(state: State<'_, Desktop>, id: String, name: String) -> Result<Session, String> {
     let current = state.editable_tabs()?;
     let session: Session = state.runtime()?.call(Request::Rename(id, name))?;
@@ -1370,6 +1384,8 @@ fn main() {
             session_stop,
             session_close,
             session_restart,
+            session_resume_claude,
+            session_open_regular_shell,
             session_rename,
             read_clipboard,
             write_clipboard,

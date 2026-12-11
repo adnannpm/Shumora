@@ -404,12 +404,18 @@ it('manages profiles from the plus menu and only launches explicitly in the chos
   fireEvent.click(screen.getByRole('button', { name: 'Split right' }))
 
   async function openLauncher(name = 'New session options in group 2') {
-    fireEvent.click(screen.getByRole('button', { name }))
-    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('menu')))
+    const trigger = screen.getByRole('button', { name })
+    fireEvent.click(trigger)
+    return waitFor(() => {
+      const menu = document.getElementById(trigger.getAttribute('data-controls') ?? '')
+      expect(menu).not.toBeNull()
+      expect(document.activeElement).toBe(menu)
+      return within(menu!)
+    })
   }
   async function manageProfiles(name?: string) {
-    await openLauncher(name)
-    await selectMenuItem(screen.getByRole('menuitem', { name: 'Manage launcher profiles…' }))
+    const menu = await openLauncher(name)
+    await selectMenuItem(menu.getByRole('menuitem', { name: 'Manage launcher profiles…' }))
     await screen.findByRole('dialog', { name: 'Launcher profiles' })
   }
   await manageProfiles()
@@ -427,13 +433,13 @@ it('manages profiles from the plus menu and only launches explicitly in the chos
   }, undefined)
   expect(launcher.launch).not.toHaveBeenCalled()
   fireEvent.click(screen.getByRole('button', { name: 'Close' }))
-  await openLauncher()
-  const missing = await screen.findByRole('menuitem', { name: /Missing CLI/ })
+  const menu = await openLauncher()
+  const missing = await menu.findByRole('menuitem', { name: /Missing CLI/ })
   expect(missing.getAttribute('aria-disabled')).toBe('true')
   expect(missing.textContent).toContain('was not found or is not executable')
-  expect(screen.getByRole('menuitem', { name: 'CLI' })).toBeTruthy()
-  expect(screen.getByRole('menuitem', { name: 'OpenCode' })).toBeTruthy()
-  await selectMenuItem(screen.getByRole('menuitem', { name: /Local tool/ }))
+  expect(menu.getByRole('menuitem', { name: 'CLI' })).toBeTruthy()
+  expect(menu.getByRole('menuitem', { name: 'OpenCode' })).toBeTruthy()
+  await selectMenuItem(menu.getByRole('menuitem', { name: /Local tool/ }))
   const tab = await screen.findByRole('tab', { name: 'Local tool' })
   expect(workspace.creationFolder).toHaveBeenCalledExactlyOnceWith('2')
   expect(launcher.launch).toHaveBeenCalledExactlyOnceWith('custom', '/project/live directory')

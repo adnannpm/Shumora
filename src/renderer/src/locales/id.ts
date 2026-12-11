@@ -1,5 +1,9 @@
 // Application-owned copy only. Terminal output, user content and remote metadata stay untouched.
 export const indonesian: Record<string, string> = {
+  'This tab has a saved Claude Code conversation.': 'Tab ini menyimpan percakapan Claude Code.',
+  'This tab’s saved conversation is not supported.': 'Percakapan tersimpan di tab ini tidak didukung.',
+  'Resume Claude Code': 'Lanjutkan Claude Code',
+  'Open regular shell': 'Buka shell biasa',
   "Installed theme extension": "Ekstensi tema terpasang",
   "Portable workspace preferences": "Preferensi ruang kerja portabel",
   "Include the language, built-in theme, terminal font and size, and keyboard shortcuts. Excludes sessions, folders, terminal output, credentials, custom themes, and launcher profiles.": "Mencakup bahasa, tema bawaan, font dan ukuran terminal, serta pintasan keyboard. Sesi, folder, output terminal, kredensial, tema khusus, dan profil peluncur tidak disertakan.",

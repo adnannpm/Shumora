@@ -84,6 +84,8 @@ pub enum Request {
     Rename(String, String),
     Stop(String),
     Restart(String),
+    ResumeClaude(String),
+    OpenRegularShell(String),
     Close(String),
     Quit,
     OutputSettings,
@@ -183,7 +185,21 @@ fn dispatch(
             sessions.stop(&id)?;
             Ok(Value::Null)
         }
-        Request::Restart(id) => serde_json::to_value(sessions.restart(&id)?).map_err(message),
+        Request::Restart(id) => {
+            let session = sessions.restart(&id)?;
+            save()?;
+            serde_json::to_value(session).map_err(message)
+        }
+        Request::ResumeClaude(id) => {
+            let session = sessions.resume_claude(&id)?;
+            save()?;
+            serde_json::to_value(session).map_err(message)
+        }
+        Request::OpenRegularShell(id) => {
+            let session = sessions.open_regular_shell(&id)?;
+            save()?;
+            serde_json::to_value(session).map_err(message)
+        }
         Request::Close(id) => {
             let closed = sessions.close(&id)?;
             let mut archive = archive.lock().unwrap();
