@@ -70,12 +70,13 @@ it('opens Pi details from Library without creating an integration menu', async (
   fireEvent.click(screen.getByRole('button', { name: 'Back to plugins' }))
   expect(screen.getByRole('tab', { name: 'Plugins' }).getAttribute('aria-selected')).toBe('true')
 })
-it('shows Packages and Plugins as accessible tabs with separate empty panels', async () => {
+it('shows Mod, Plugins and Themes as accessible tabs with separate empty panels', async () => {
   render(<Provider><Library /></Provider>)
-  expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual(['Packages', 'Plugins'])
+  expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual(['Mod', 'Plugins', 'Themes'])
   expect(screen.queryByRole('tab', { name: 'Add-ons' })).toBeNull()
-  expect(screen.getByRole('tab', { name: 'Packages' }).getAttribute('aria-selected')).toBe('true')
-  expect(screen.getByRole('tabpanel', { name: 'Packages' }).textContent).toContain('Pi Packages')
+  expect(screen.queryByRole('tab', { name: 'Packages' })).toBeNull()
+  expect(screen.getByRole('tab', { name: 'Mod' }).getAttribute('aria-selected')).toBe('true')
+  expect(screen.getByRole('tabpanel', { name: 'Mod' }).textContent).toBe('')
   fireEvent.click(screen.getByRole('tab', { name: 'Plugins' }))
   await waitFor(() => expect(screen.getByRole('tab', { name: 'Plugins' }).getAttribute('aria-selected')).toBe('true'))
   fireEvent.click(screen.getByRole('button', { name: 'Open 9router plugin' }))
@@ -83,20 +84,19 @@ it('shows Packages and Plugins as accessible tabs with separate empty panels', a
   fireEvent.click(screen.getByRole('button', { name: 'Back to plugins' }))
   expect(screen.getByRole('tab', { name: 'Plugins' }).getAttribute('aria-selected')).toBe('true')
 })
-it('opens the setup extension directly as a package detail', async () => {
+it('opens a Pi extension directly as a read-only package detail', async () => {
   window.packages = { catalog: async () => ({ items: [], page: 1, pages: 1 }), detail: async () => ({ name: 'pi-9router-ext', description: 'Pi integration', author: 'Author', types: ['extension'], version: '1.0.0', downloads: 0 }), status: async () => ({ configured: false, installed: false }), onOperation: () => () => {} } as any
   render(<Provider><Library initialPackage="pi-9router-ext" /></Provider>)
   expect(await screen.findByRole('heading', { level: 1, name: 'pi-9router-ext' })).toBeTruthy()
-  expect(await screen.findByRole('button', { name: 'Install for Pi' })).toBeTruthy()
+  expect(await screen.findByText('Not installed · Personal Pi scope')).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Install for Pi' })).toBeNull()
 })
 it('opens a package detail as a standalone page outside the Library tab shell', async () => {
-  window.packages = { status: async () => ({ configured: false, installed: false }), catalog: async () => ({ items: [{ name: 'demo-tools', description: 'Tools', author: 'Demo', types: ['extension'], downloads: 10, version: '1.2.3' }], page: 1, pages: 1 }), onOperation: () => () => {} } as any
-  render(<Provider><Library /></Provider>)
-  fireEvent.click(await screen.findByRole('button', { name: 'View demo-tools' }))
-  expect(screen.getByRole('heading', { name: 'demo-tools', level: 1 })).toBeTruthy()
+  window.packages = { status: async () => ({ configured: false, installed: false }), detail: async () => ({ name: 'demo-tools', description: 'Tools', author: 'Demo', types: ['extension'], downloads: 10, version: '1.2.3' }), onOperation: () => () => {} } as any
+  render(<Provider><Library initialPackage="demo-tools" /></Provider>)
+  expect(await screen.findByRole('heading', { name: 'demo-tools', level: 1 })).toBeTruthy()
   expect(screen.queryByRole('heading', { name: 'Library' })).toBeNull()
-  expect(screen.queryByRole('tab', { name: 'Packages' })).toBeNull()
+  expect(screen.queryByRole('tab', { name: 'Mod' })).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: 'Back to packages' }))
   expect(screen.getByRole('heading', { name: 'Library' })).toBeTruthy()
-  expect(await screen.findByRole('button', { name: 'View demo-tools' })).toBeTruthy()
 })

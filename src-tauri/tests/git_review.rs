@@ -21,6 +21,7 @@ fn reflects_index_and_worktree_independently_using_literal_paths() {
     git(&["init", "--initial-branch=main"]);
     git(&["config", "user.email", "test@example.invalid"]);
     git(&["config", "user.name", "Shumora Test"]);
+    git(&["config", "core.autocrlf", "false"]);
     let file = "literal [name].txt";
     fs::write(repo.join(file), "base\n").unwrap();
     git(&["add", "--", file]);
@@ -82,7 +83,7 @@ fn reflects_index_and_worktree_independently_using_literal_paths() {
         Ok(())
     })
     .unwrap();
-    assert_eq!(trashed, Some(repo.join("new.txt")));
+    assert_eq!(trashed.unwrap().canonicalize().unwrap(), repo.join("new.txt").canonicalize().unwrap());
     assert!(switch_branch(&repo, "--detach", SwitchOptions::default()).is_err());
     let result = switch_branch(
         &repo,
@@ -144,7 +145,7 @@ fn creates_independent_worktree_and_preserves_conflicts() {
     assert!(add("main", None, dest).is_err());
     assert!(add("-invalid", Some("HEAD"), dest).is_err());
     assert!(add("task", Some("HEAD"), "../relative").is_err());
-    assert!(add("task", Some("HEAD"), dest).is_ok());
+    add("task", Some("HEAD"), dest).expect("create worktree with a literal path containing spaces");
     assert_eq!(status(&target).unwrap()["branch"], "task");
     assert_eq!(status(&repo).unwrap()["branch"], "main");
     assert_eq!(fs::read(repo.join("dirty")).unwrap(), b"keep");

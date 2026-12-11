@@ -1,14 +1,17 @@
 import { useLanguage } from './Language'
-import { lazy, Suspense, useEffect, useReducer, useRef, useState, type CSSProperties } from 'react'
-import { Button, Dialog, Menu, Portal } from '@chakra-ui/react'
+import { useReleaseNotes } from './ReleaseNotes'
+import { lazy, Suspense, useEffect, useEffectEvent, useReducer, useRef, useState, type CSSProperties } from 'react'
+import { Button, Dialog, Menu, Portal, Stack, Text } from '@chakra-ui/react'
 import { ArrowLeftRight, Columns2, Combine, FolderOpen, Maximize2, Minimize2, Plus, Rows2, X } from 'lucide-react'
-import type { Session } from '../../shared/types'
+import type { AgentActivity, Session, WorkspaceRecoveryChoice } from '../../shared/types'
+import type { LauncherProfile } from '../../shared/launcher-profiles'
 import { TERMINAL_AGENTS, TERMINAL_AGENT_LABELS, type LaunchHarness, type TerminalAgentState } from '../../shared/terminal-agent'
 import { TerminalPane } from './TerminalPane'
 import { WindowControls } from './WindowControls'
 import { GitReviewButton } from './GitReview'
 import { Sidebar, type Page } from './Sidebar'
 import { TerminalSearch } from './TerminalSearch'
+import { AgentInbox, buildAgentInbox } from './AgentInbox'
 import { PageBoundary } from './PageBoundary'
 import { DataSkeleton } from './DataSkeleton'
 import { Settings } from './Settings'
@@ -19,20 +22,28 @@ import { GitAskPassModal } from './GitAskPassModal'
 const RouterDashboard = lazy(() => import('./RouterDashboard').then(module => ({ default: module.RouterDashboard })))
 import type { RouterPlugin } from '../../shared/plugins'
 import { initialLayout, layoutRects, type Layout, type LayoutAction } from './layout'
-import { initialSpaces, spacesKey, spacesReducer } from './terminal-spaces'
+import { initialSpaces, readLegacyWorkspace, spacesKey, spacesReducer } from './terminal-spaces'
 import { SpaceSidebar } from './SpaceSidebar'
 import { HarnessIcon } from './HarnessIcon'
+import { LayoutPresets } from './LayoutPresets'
+import { getWorkspaceShortcut, loadWorkspaceShortcuts, saveWorkspaceShortcuts, workspaceActions, workspaceShortcutTarget, type WorkspaceShortcuts } from './workspace-shortcuts'
+import { LauncherProfilesDialog } from './LauncherProfilesDialog'
+import { agentNotificationsEnabled, notifyWaitingTransition, viewingAgent } from './agent-notification-policy'
 
 export default function App({ tauriPreview = false }: { tauriPreview?: boolean } = {}) {
-  const { t } = useLanguage()
+  const { language, t } = useLanguage()
+  const { workspaceReady } = useReleaseNotes()
   const [sessions, setSessions] = useState<Session[]>([])
   const [unread, setUnread] = useState<string[]>([])
   useEffect(() => {
-    let enabled = true
-    try { enabled = window.localStorage.getItem('shumora.agent-notifications') !== 'false' } catch { /* Use default. */ }
-    void window.workspace?.setNotificationsEnabled?.(enabled).catch(() => {})
+    void window.workspace?.setNotificationsEnabled?.(agentNotificationsEnabled()).catch(() => {})
   }, [])
   const [page, setPage] = useState<Page>('workspace')
+  const [shortcuts, setShortcuts] = useState(loadWorkspaceShortcuts)
+  function changeShortcuts(bindings: WorkspaceShortcuts) {
+    saveWorkspaceShortcuts(bindings)
+    setShortcuts(bindings)
+  }
   const [settingsOpen, setSettingsOpen] = useState(false)
   const settingsReturnFocus = useRef<HTMLElement | null>(null)
   function openSettings() {
@@ -57,21 +68,39 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
   const [spaceState, dispatchSpace] = useReducer(spacesReducer, initialSpaces)
   const activeSpace = spaceState.spaces.find(space => space.id === spaceState.active)
   const layout = activeSpace?.layout ?? initialLayout
+  const inbox = buildAgentInbox(spaceState.spaces, sessions, unread)
+  const inboxCount = inbox.waiting.length + inbox.error.length + inbox.done.length
   const spaceSessionCount = layout.groups.reduce((count, group) => count + group.ids.length, 0)
   const dispatch = (action: LayoutAction) => dispatchSpace({ type: 'layout', action })
   const [workspaceLoaded, setWorkspaceLoaded] = useState(false)
+  const [recovery, setRecovery] = useState<{ savedAt: number | null } | null>(null)
+  const [recovering, setRecovering] = useState(false)
+  const [recoveryError, setRecoveryError] = useState('')
+  const chooseRecovery = useRef<(choice: WorkspaceRecoveryChoice) => void>(() => {})
+  const layoutSave = useRef(Promise.resolve())
+  const sessionMetadata = JSON.stringify(sessions.map(({ id, name, cwd }) => [id, name, cwd]))
   useEffect(() => {
     if (!workspaceLoaded) return
-    try { window.localStorage.setItem(spacesKey, JSON.stringify(spaceState)) } catch { /* Storage may be unavailable. */ }
-  }, [spaceState, workspaceLoaded])
+    const save = window.workspace.saveWorkspaceLayout
+    if (!save) {
+      try { window.localStorage.setItem(spacesKey, JSON.stringify(spaceState)) } catch { /* Storage may be unavailable. */ }
+      return
+    }
+    let cancelled = false
+    // Keep native layout writes in render order and skip updates superseded while waiting.
+    layoutSave.current = layoutSave.current.then(async () => {
+      if (!cancelled) await save(spaceState)
+    }).catch(error => { if (!cancelled) setError(String(error)) })
+    return () => { cancelled = true }
+  }, [spaceState, workspaceLoaded, sessionMetadata])
   const [zoomAnchor, setZoomAnchor] = useState<string | null>(null)
   const zoomed = page === 'workspace' && !settingsOpen && layout.groups.length > 1 && zoomAnchor !== null
     && layout.groups[layout.focused].ids.includes(zoomAnchor)
   useEffect(() => {
     if (!zoomed) setZoomAnchor(null)
   }, [zoomed])
-  const visibleState = useRef({ page, layout, zoomed })
-  visibleState.current = { page, layout, zoomed }
+  const visibleState = useRef({ page, layout, zoomed, settingsOpen, language })
+  visibleState.current = { page, layout, zoomed, settingsOpen, language }
   useEffect(() => {
     if (page === 'workspace') setUnread(ids => ids.filter(id => !layout.groups.some((group, index) => group.active === id && (!zoomed || index === layout.focused))))
   }, [page, layout, zoomed])
@@ -86,6 +115,20 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
   const [launcherGroup, setLauncherGroup] = useState<number | null>(null)
   const [launcherPinned, setLauncherPinned] = useState(false)
   const [launcherStatus, setLauncherStatus] = useState<TerminalAgentState | null>(null)
+  const launcherProfiles = window.launcherProfiles
+  const [profiles, setProfiles] = useState<LauncherProfile[]>([])
+  const [manageProfiles, setManageProfiles] = useState(false)
+  const profileManagerLauncher = useRef<{ group: number; pinned: boolean } | null>(null)
+  useEffect(() => {
+    if (launcherGroup === null || !launcherProfiles) return
+    let active = true
+    void launcherProfiles.list().then(items => {
+      if (active) setProfiles(items)
+    }).catch(error => {
+      if (active) setError(String(error))
+    })
+    return () => { active = false }
+  }, [launcherGroup, launcherPinned, launcherProfiles])
   useEffect(() => {
     if (launcherGroup === null && launcherStatus !== null) return
     let alive = true
@@ -128,7 +171,7 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
       window.removeEventListener('resize', dismissOnBlur)
     }
   }, [tabMenu])
-  useEffect(() => { setTabMenu(null) }, [page, layout.tree])
+  useEffect(() => { setTabMenu(null) }, [page, layout.tree, spaceState.active])
   useEffect(() => {
     if (tabMenu && !sessions.some(session => session.id === tabMenu.id)) setTabMenu(null)
   }, [sessions, tabMenu])
@@ -195,15 +238,37 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
     let disposed = false
     let loaded = false
     const pending: import('../../shared/types').SessionEvent[] = []
+    const generations = new Map<string, number>()
+    const activities = new Map<string, AgentActivity | null | undefined>()
     function apply(event: import('../../shared/types').SessionEvent) {
       if (event.type === 'data') return
       if (event.type === 'activity') {
-        setSessions(list => list.map(session => session.id === event.id && session.generation === event.generation ? { ...session, activity: event.activity } : session))
+        if (generations.get(event.id) !== event.generation) return
+        setSessions(list => list.map(session => session.id === event.id && session.generation === event.generation ? { ...session, activity: event.activity ?? undefined } : session))
         const view = visibleState.current
-        if (['done', 'error'].includes(event.activity) && (view.page !== 'workspace' || !view.layout.groups.some((group, index) => group.active === event.id && (!view.zoomed || index === view.layout.focused)))) {
+        const previous = activities.get(event.id)
+        activities.set(event.id, event.activity)
+        if (notifyWaitingTransition(previous, event.activity, agentNotificationsEnabled(),
+          viewingAgent(event.id, view, document.visibilityState === 'visible' && document.hasFocus()))) {
+          // No session name, working directory, or terminal bytes cross the notification boundary.
+          void window.workspace.notifyAgentWaiting?.(event.id, event.generation, view.language).catch(() => {})
+        }
+        if ((event.activity === 'done' || event.activity === 'error') && (view.page !== 'workspace' || !view.layout.groups.some((group, index) => group.active === event.id && (!view.zoomed || index === view.layout.focused)))) {
           setUnread(ids => ids.includes(event.id) ? ids : [...ids, event.id])
         }
         return
+      }
+      if (event.type === 'removed') {
+        generations.delete(event.id)
+        setUnread(ids => ids.filter(id => id !== event.id))
+      }
+      else {
+        if ((generations.get(event.session.id) ?? 0) > event.session.generation) return
+        if (generations.get(event.session.id) !== event.session.generation) {
+          setUnread(ids => ids.filter(id => id !== event.session.id))
+        }
+        generations.set(event.session.id, event.session.generation)
+        activities.set(event.session.id, event.session.activity)
       }
       if (event.type === 'opened') {
         setSessions(list => list.some(s => s.id === event.session.id) ? list : [...list, event.session])
@@ -213,23 +278,65 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
         return
       }
       if (event.type === 'removed') {
+        activities.delete(event.id)
         setSessions(list => list.filter(s => s.id !== event.id)); dispatch({ type: 'remove', id: event.id })
       } else setSessions(list => list.some(s => s.id === event.session.id) ? list.map(s => s.id === event.session.id ? event.session : s) : [...list, event.session])
     }
     const unsubscribe = window.workspace.onEvent(event => { if (!loaded) pending.push(event); else apply(event) })
-    void Promise.all([window.workspace.list(), window.workspace.folder()]).then(([list, cwd]) => {
-      if (disposed) return
-      function readSaved(key: string): unknown {
-        try { return JSON.parse(window.localStorage.getItem(key) || 'null') } catch { return null }
+    const unsubscribeNotification = window.workspace.onAgentNotificationFocus?.(({ id, generation }) => {
+      if (generations.get(id) !== generation) return
+      setSettingsOpen(false)
+      setZoomAnchor(null)
+      setPage('workspace')
+      dispatchSpace({ type: 'locate', id })
+    })
+    function finish(list: Session[], cwd: string, legacy: unknown, saved: unknown) {
+      for (const session of list) {
+        generations.set(session.id, session.generation)
+        activities.set(session.id, session.activity)
       }
       setSessions(list); setFolder(cwd)
-      dispatchSpace({ type: 'restore', ids: list.map(s => s.id), legacy: readSaved('shumora.terminal-layout'), saved: readSaved(spacesKey) })
-      loaded = true; pending.forEach(apply)
-      setWorkspaceLoaded(true)
-    }).catch(e => { if (!disposed) setError(String(e)) })
-    return () => { disposed = true; unsubscribe() }
+      dispatchSpace({ type: 'restore', ids: list.map(s => s.id), legacy, saved })
+      loaded = true; pending.forEach(apply); pending.length = 0
+      setRecovery(null); setWorkspaceLoaded(true)
+      workspaceReady()
+    }
+    const openWorkspace = window.workspace.openWorkspace
+    let opening = false
+    async function open(choice?: WorkspaceRecoveryChoice) {
+      if (opening) return
+      opening = true
+      try {
+        let legacy: ReturnType<typeof readLegacyWorkspace> = { invalid: false }
+        try { legacy = readLegacyWorkspace(window.localStorage) } catch { /* Storage may be unavailable. */ }
+        if (openWorkspace) {
+          const [result, cwd] = await Promise.all([openWorkspace(legacy.invalid, choice), window.workspace.folder()])
+          if (disposed) return
+          if (result.status === 'recovery') setRecovery({ savedAt: result.savedAt })
+          else finish(result.sessions, cwd, result.useLegacy ? legacy.legacy : undefined, result.useLegacy ? legacy.saved : result.layout)
+        } else {
+          const [list, cwd] = await Promise.all([window.workspace.list(), window.workspace.folder()])
+          if (!disposed) finish(list, cwd, legacy.legacy, legacy.saved)
+        }
+      } catch (error) {
+        if (!disposed) {
+          if (choice) setRecoveryError(String(error))
+          else setError(String(error))
+        }
+      } finally {
+        opening = false
+        if (choice && !disposed) setRecovering(false)
+      }
+    }
+    chooseRecovery.current = choice => {
+      if (opening) return
+      setRecoveryError('')
+      setRecovering(true)
+      void open(choice)
+    }
+    void open()
+    return () => { disposed = true; unsubscribe(); unsubscribeNotification?.() }
   }, [])
-  const activeSession = sessions.find(s => s.id === layout.groups[layout.focused]?.active)
   function selectTerminal(id: string) {
     setPage('workspace')
     dispatchSpace({ type: 'locate', id })
@@ -238,7 +345,7 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
     return sessions.find(s => s.id === layout.groups[group]?.active)
   }
   function groupFolder(group: number) {
-    return groupActiveSession(group)?.cwd || folder
+    return activeSpace?.rootFolder || groupActiveSession(group)?.cwd || folder
   }
   function requestSession(group = layout.focused, orientation?: Layout['orientation'], chooseFolder = false) {
     void createSession({ group, orientation, chooseFolder })
@@ -247,29 +354,39 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
     group?: number
     orientation?: Layout['orientation']
     chooseFolder?: boolean
+    duplicate?: boolean
     selectedFolder?: string
     reportToModal?: boolean
     agent?: LaunchHarness
+    profileId?: string
   }
   async function createSession({
     group = layout.focused,
     orientation,
     chooseFolder = false,
+    duplicate = false,
     selectedFolder,
     reportToModal = false,
-    agent
+    agent,
+    profileId
   }: CreateSessionOptions = {}) {
     if (busy) return
     setBusy(true)
     setError('')
     try {
       const source = groupActiveSession(group)
-      const cwd = selectedFolder ?? (chooseFolder
-        ? await window.workspace.chooseFolder(groupFolder(group))
-        : source ? await window.workspace.creationFolder(source.id) : folder)
+      let cwd: string | null = selectedFolder ?? activeSpace?.rootFolder ?? folder
+      if (selectedFolder === undefined) {
+        if (chooseFolder) cwd = await window.workspace.chooseFolder(groupFolder(group))
+        else if (source && (duplicate || !activeSpace?.rootFolder)) cwd = await window.workspace.creationFolder(source.id)
+      }
       if (cwd === null) return
       setCreatingGroup(group)
-      const session = agent === undefined ? await window.workspace.create(cwd) : await window.workspace.create(cwd, agent)
+      const launch = profileId !== undefined
+        ? launcherProfiles?.launch(profileId, cwd || undefined)
+        : agent === undefined ? await window.workspace.create(cwd) : await window.workspace.create(cwd, agent)
+      if (!launch) throw new Error('Launcher profiles are unavailable.')
+      const session = await launch
       setSessions(list => (list.some(s => s.id === session.id) ? list.map(s => (s.id === session.id ? session : s)) : [...list, session]))
       if (session.status === 'error') setError(session.error || 'Could not start the terminal session')
       if (orientation) {
@@ -306,6 +423,49 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
     if (layout.groups[layout.focused].ids.length === 1) { requestSession(layout.focused, orientation); return }
     dispatch({ type: 'split', orientation })
   }
+  const onWorkspaceShortcut = useEffectEvent((event: KeyboardEvent) => {
+    if (page !== 'workspace' || settingsOpen || !workspaceLoaded || !activeSpace || tabMenu || launcherGroup !== null || renaming || event.defaultPrevented) return
+    const shortcut = getWorkspaceShortcut(event)
+    const action = shortcut && workspaceActions.find(candidate => shortcuts[candidate] === shortcut)
+    if (!action || !workspaceShortcutTarget(event)) return
+
+    // Capture before Ghostty can forward the key to the PTY.
+    event.preventDefault()
+    event.stopPropagation()
+    if (event.repeat) return
+    const group = layout.focused
+    switch (action) {
+      case 'nextTab':
+      case 'previousTab': {
+        const { ids, active } = layout.groups[group]
+        if (ids.length < 2) return
+        const offset = action === 'nextTab' ? 1 : -1
+        const id = ids[(ids.indexOf(active) + offset + ids.length) % ids.length]
+        dispatch({ type: 'select', group, id })
+        break
+      }
+      case 'nextPane':
+      case 'previousPane': {
+        const count = layout.groups.length
+        if (count < 2) return
+        const offset = action === 'nextPane' ? 1 : -1
+        dispatch({ type: 'focus', group: (group + offset + count) % count })
+        break
+      }
+      case 'newTab':
+        if (!busy) requestSession()
+        break
+      case 'splitRight':
+      case 'splitDown':
+        if (!busy) doSplit(action === 'splitRight' ? 'right' : 'down')
+        break
+    }
+  })
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => onWorkspaceShortcut(event)
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => window.removeEventListener('keydown', onKeyDown, true)
+  }, [])
   const { panes, separators } = layoutRects(zoomed ? layout.focused : layout.tree)
   function position(index: number, row: number): CSSProperties {
     const rect = panes[index] || panes[layout.focused]
@@ -341,7 +501,18 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
             }
           }}
           positioning={{ placement: 'bottom-end' }}
-          onSelect={({ value }) => void createSession({ group: index, agent: value === 'shell' ? undefined : value as LaunchHarness })}
+          onExitComplete={() => {
+            const pending = profileManagerLauncher.current
+            if (pending?.group === index && pending.pinned === pinned) {
+              profileManagerLauncher.current = null
+              setManageProfiles(true)
+            }
+          }}
+          onSelect={({ value }) => {
+            if (value === 'manage-profiles') profileManagerLauncher.current = { group: index, pinned }
+            else if (value.startsWith('profile:')) void createSession({ group: index, profileId: value.slice('profile:'.length) })
+            else void createSession({ group: index, agent: value === 'shell' ? undefined : value as LaunchHarness })
+          }}
         >
           <Menu.Trigger asChild>
             <button type="button" className="layout-icon-button" disabled={busy} aria-label={pinned && split ? t("New session options in focused pane") : t("New session options in group {number}", { number: index + 1 })}>
@@ -350,13 +521,27 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
           </Menu.Trigger>
           <Portal>
             <Menu.Positioner>
-              <Menu.Content minW="140px">
-                <Menu.Item value="shell" disabled={busy}><HarnessIcon agent="shell" />CLI</Menu.Item>
-                {(launcherStatus?.launchers ?? TERMINAL_AGENTS).map(agent => (
-                  <Menu.Item key={agent} value={agent} disabled={busy || (!launcherStatus?.launchers && !launcherStatus?.installed[agent as keyof TerminalAgentState['installed']])}>
-                    <HarnessIcon agent={agent} />{TERMINAL_AGENT_LABELS[agent]}
-                  </Menu.Item>
-                ))}
+              <Menu.Content className="launcher-menu">
+                <Menu.Item value="shell" disabled={busy}><HarnessIcon agent="shell" /><span>CLI</span></Menu.Item>
+                <Menu.ItemGroup>
+                  <Menu.ItemGroupLabel>{t('Start an agent')}</Menu.ItemGroupLabel>
+                  {(launcherStatus?.launchers ?? TERMINAL_AGENTS).map(agent => (
+                    <Menu.Item key={agent} value={agent} disabled={busy || (!launcherStatus?.launchers && !launcherStatus?.installed[agent as keyof TerminalAgentState['installed']])}>
+                      <HarnessIcon agent={agent} /><span>{TERMINAL_AGENT_LABELS[agent]}</span>
+                    </Menu.Item>
+                  ))}
+                </Menu.ItemGroup>
+                {launcherProfiles && <>
+                  <Menu.Separator />
+                  {profiles.map(profile => <Menu.Item key={profile.id} value={`profile:${profile.id}`} disabled={busy || !!profile.unavailableReason}>
+                    <HarnessIcon agent="custom" />
+                    <Stack gap="0" maxW="280px" overflowWrap="anywhere">
+                      <Text>{profile.name}</Text>
+                      <Text fontSize="xs">{profile.unavailableReason ?? profile.executable}</Text>
+                    </Stack>
+                  </Menu.Item>)}
+                  <Menu.Item value="manage-profiles">{t('Manage launcher profiles…')}</Menu.Item>
+                </>}
               </Menu.Content>
             </Menu.Positioner>
           </Portal>
@@ -367,12 +552,12 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
   return <div className={`workspace flex h-dvh overflow-hidden${windowControls ? ' custom-window-chrome' : ''}${page === 'workspace' ? ' terminal-window' : ''}`}>
     {windowControls && <WindowControls controls={windowControls} />}
     {page === 'workspace' && activeSpace && launcher(layout.focused, true)}
-    <Sidebar routerInstalled={routerInstalled} page={page}
+    <Sidebar routerInstalled={routerInstalled} page={page} inboxCount={inboxCount}
       onPage={value => { if (value === 'settings') { openSettings(); return } setFindSkills(false); setPage(value) }}
       collapsed={sidebarCollapsed} onCollapsedChange={setSidebarCollapsed} search={<TerminalSearch sessions={sessions} onSelect={selectTerminal} />}
       agents={<SpaceSidebar spaces={spaceState.spaces} active={spaceState.active} sessions={sessions} collapsed={sidebarCollapsed}
-        onCreate={name => dispatchSpace({ type: 'create-space', id: crypto.randomUUID(), name })}
-        onRename={(id, name) => dispatchSpace({ type: 'rename-space', id, name })} onClose={closeSpace}
+        defaultFolder={folder} onCreate={(name, rootFolder) => dispatchSpace({ type: 'create-space', id: crypto.randomUUID(), name, rootFolder })}
+        onEdit={(id, name, rootFolder) => dispatchSpace({ type: 'edit-space', id, name, rootFolder })} onClose={closeSpace}
         onSpace={id => dispatchSpace({ type: 'select-space', id })} onTerminal={selectTerminal} />} />
     <main className="flex min-w-0 flex-1 flex-col" style={{ display: page === 'workspace' ? 'flex' : 'none' }}>
       <div className="tab-workspace" ref={area}>
@@ -423,7 +608,7 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
           const index = layout.groups.findIndex(g => g.ids.includes(session.id))
           const visible = !!panes[index] && layout.groups[index].active === session.id
           return <div key={session.id} id={`panel-${session.id}`} role="tabpanel" aria-labelledby={`tab-${session.id}`} className="session-panel" style={{ ...position(Math.max(0, index), 2), display: visible ? 'flex' : 'none' }}>
-            <TerminalPane zoomed={visible && zoomed} session={session} visible={visible && page === 'workspace'} focused={visible && page === 'workspace' && layout.focused === index} autoFocusBlocked={settingsOpen || tabMenu !== null || launcherGroup !== null || renaming !== null} onFocus={() => dispatch({ type: 'focus', group: index })} />
+            <TerminalPane zoomed={visible && zoomed} session={session} visible={visible && page === 'workspace'} focused={visible && page === 'workspace' && layout.focused === index} autoFocusBlocked={settingsOpen || tabMenu !== null || launcherGroup !== null || renaming !== null || manageProfiles} onFocus={() => dispatch({ type: 'focus', group: index })} />
           </div>
         })}
         {separators.map(separator => <div key={separator.path} className={`group-separator separator-${separator.orientation}`} role="separator" tabIndex={0} aria-label={t("Resize terminal groups")} aria-orientation={separator.orientation === 'right' ? "vertical" : "horizontal"} aria-valuemin={25} aria-valuemax={75} aria-valuenow={separator.ratio} style={{ position: 'absolute', left: separator.orientation === 'right' ? `calc(${separator.left}% - 3px)` : `${separator.left}%`, top: separator.orientation === 'down' ? `calc(${separator.top}% - 3px)` : `${separator.top}%`, width: separator.orientation === 'right' ? 6 : `${separator.width}%`, height: separator.orientation === 'down' ? 6 : `${separator.height}%` }}
@@ -443,7 +628,7 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
       <footer className="statusbar terminal-statusbar">
         <span>{sessions.filter(s => s.status === 'running').length} {t("processes running")}</span>
         {activeSpace && <div className="terminal-secondary-actions">
-          <button type="button" className="layout-icon-button" title={activeSession?.cwd || folder} aria-label={t("New terminal in folder…")} disabled={busy} onClick={() => requestSession(layout.focused, undefined, true)}><FolderOpen size={16} aria-hidden="true" /></button>
+          <button type="button" className="layout-icon-button" title={groupFolder(layout.focused)} aria-label={t("New terminal in folder…")} disabled={busy} onClick={() => requestSession(layout.focused, undefined, true)}><FolderOpen size={16} aria-hidden="true" /></button>
           {focusedSession && <GitReviewButton onOpenWorktree={selectedFolder => createSession({ selectedFolder, reportToModal: true })} key={focusedSession.id} sessionId={focusedSession.id} sessionName={focusedSession.name} sessions={sessions} visible={page === 'workspace'} />}
           <div className="layout-switch" role="group" aria-label={t("Terminal layout")}>
           {split && <button type="button" className="layout-icon-button" title={t(zoomed ? 'Restore panes' : 'Zoom active pane')} aria-label={t(zoomed ? 'Restore panes' : 'Zoom active pane')} onClick={() => setZoomAnchor(zoomed ? null : layout.groups[layout.focused].active)}>
@@ -458,10 +643,16 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
           {split && <><span className="layout-switch-divider" aria-hidden="true" /><button type="button" className="layout-icon-button" aria-label={t("Merge groups")} title={t("Merge groups")} onClick={() => dispatch({ type: 'merge' })}>
             <Combine size={17} aria-hidden="true" />
           </button></>}
+          <span className="layout-switch-divider" aria-hidden="true" />
+          <LayoutPresets tree={layout.tree} hasTabs={spaceSessionCount > 0} busy={busy} onApply={tree => {
+            setZoomAnchor(null)
+            dispatch({ type: 'apply-preset', tree })
+          }} />
         </div>
         </div>}
       </footer>
     </main>
+    {page === 'inbox' && <AgentInbox entries={inbox} select={id => { setZoomAnchor(null); selectTerminal(id) }} />}
     <UpdateNotification onView={() => { setUpdatesRequest(value => value + 1); openSettings() }} />
     <Dialog.Root open={settingsOpen} onOpenChange={({ open }) => setSettingsOpen(open)} placement="center" lazyMount unmountOnExit
       finalFocusEl={() => settingsReturnFocus.current?.isConnected ? settingsReturnFocus.current : null}>
@@ -469,7 +660,7 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
         <Dialog.Header className="settings-dialog-header"><Dialog.Title>{t('Settings')}</Dialog.Title>
           <Dialog.CloseTrigger asChild><Button size="xs" variant="ghost" aria-label={t('Close settings')}><X size={14} aria-hidden="true" /></Button></Dialog.CloseTrigger>
         </Dialog.Header>
-        <Settings embedded updatesRequest={updatesRequest} tauriPreview={tauriPreview} />
+        <Settings embedded updatesRequest={updatesRequest} tauriPreview={tauriPreview} workspaceShortcuts={{ bindings: shortcuts, onChange: changeShortcuts }} />
       </Dialog.Content></Dialog.Positioner></Portal>
     </Dialog.Root>
     <SkillSuggestion onFind={() => { setFindSkills(true); setPage('library') }} />
@@ -484,6 +675,10 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
       {page === '9router' && routerInstalled && <RouterDashboard />}
     </Suspense></PageBoundary>
     <GitAskPassModal />
+    {manageProfiles && launcherProfiles && <LauncherProfilesDialog api={launcherProfiles} onClose={() => {
+      setManageProfiles(false)
+      setProfiles([])
+    }} />}
     {tabMenu && <Portal><div ref={tabMenuElement} className="terminal-tab-menu" role="menu" aria-labelledby={`tab-${tabMenu.id}`} style={{ left: tabMenu.x, top: tabMenu.y }} onKeyDown={event => {
       const items = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'))
       const current = items.indexOf(document.activeElement as HTMLButtonElement)
@@ -503,8 +698,35 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
         setTabMenu(null)
         if (session) { renameDone.current = false; setRenaming({ id: session.id, name: session.name }) }
       }}>{t('Rename')}</button>
-      <button type="button" role="menuitem" disabled={busy} onClick={() => { const group = tabMenu.group; setTabMenu(null); void createSession({ group }) }}>{t('Duplicate')}</button>
+      <button type="button" role="menuitem" disabled={busy} onClick={() => { const group = tabMenu.group; setTabMenu(null); void createSession({ group, duplicate: true }) }}>{t('Duplicate')}</button>
+      {spaceState.spaces.filter(space => space.id !== activeSpace?.id).map(space =>
+        <button type="button" role="menuitem" key={space.id} onClick={() => {
+          setZoomAnchor(null)
+          dispatchSpace({ type: 'move-tab', id: tabMenu.id, destination: space.id })
+          setTabMenu(null)
+        }}>{t('Move to {name}', { name: space.name })}</button>
+      )}
     </div></Portal>}
+    <Dialog.Root role="alertdialog" open={recovery !== null} placement="center" size="sm" closeOnEscape={false} closeOnInteractOutside={false}>
+      <Portal>
+        <Dialog.Backdrop />
+        <Dialog.Positioner>
+          <Dialog.Content>
+            <Dialog.Header><Dialog.Title>{t('Recover workspace')}</Dialog.Title></Dialog.Header>
+            <Dialog.Body>
+              <Dialog.Description>{recovery?.savedAt != null
+                ? t('The saved workspace could not be read. You can restore the latest backup from {date} or use the default layout.', { date: new Date(recovery.savedAt).toLocaleString() })
+                : t('The saved workspace could not be read and no valid backup is available. You can use the default layout.')}</Dialog.Description>
+              {recoveryError && <p role="alert">{t(recoveryError)}</p>}
+            </Dialog.Body>
+            <Dialog.Footer>
+              <Button variant="outline" disabled={recovering} onClick={() => chooseRecovery.current('reset')}>{t('Use default layout')}</Button>
+              {recovery?.savedAt != null && <Button colorPalette="brand" disabled={recovering} onClick={() => chooseRecovery.current('restore')}>{t('Restore latest backup')}</Button>}
+            </Dialog.Footer>
+          </Dialog.Content>
+        </Dialog.Positioner>
+      </Portal>
+    </Dialog.Root>
     <Dialog.Root role="alertdialog" open={closeTarget !== null} placement="center" size="sm" initialFocusEl={() => cancelClose.current} closeOnInteractOutside={false} onOpenChange={({ open }) => { if (!open && !closing.length) setCloseTarget(null) }}>
       <Portal>
         <Dialog.Backdrop />

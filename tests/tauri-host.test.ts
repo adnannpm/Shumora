@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import { createTauriWorkspace } from '../src/renderer/src/hosts/tauri'
+import { createTauriLauncherProfiles, createTauriThemes, createTauriWorkspace } from '../src/renderer/src/hosts/tauri'
 import type { SessionEvent } from '../src/shared/types'
 
 it('maps terminal requests and delivers ordered events only to subscribed panes', async () => {
@@ -22,4 +22,39 @@ it('maps terminal requests and delivers ordered events only to subscribed panes'
   expect(invoke).toHaveBeenCalledWith('git_push', { id: 'my-session', options: { branch: 'topic' } })
   await host.workspace.gitGenerateMessage('my-session', 'provider/model')
   expect(invoke).toHaveBeenCalledWith('git_generate_message', { id: 'my-session', model: 'provider/model' })
+})
+
+it('uses separate Tauri commands for profile management and explicit launch', async () => {
+  const invoke = vi.fn(async () => undefined)
+  const profiles = createTauriLauncherProfiles(invoke as never)
+  const profile = { name: 'Tool', executable: '/opt/local tool', args: ['a b', ''] }
+  await profiles.list()
+  await profiles.save(profile)
+  await profiles.save(profile, 'saved')
+  await profiles.remove('obsolete')
+  expect(invoke.mock.calls).toEqual([
+    ['launcher_profiles'],
+    ['save_launcher_profile', { profile, id: undefined }],
+    ['save_launcher_profile', { profile, id: 'saved' }],
+    ['delete_launcher_profile', { id: 'obsolete' }]
+  ])
+  await profiles.launch('saved', '/project folder')
+  expect(invoke).toHaveBeenLastCalledWith('session_launch_profile', { id: 'saved', cwd: '/project folder' })
+})
+
+it('maps theme extension commands to Tauri IPC handlers', async () => {
+  const invoke = vi.fn(async () => undefined)
+  const themes = createTauriThemes(invoke as never)
+  await themes.catalog()
+  await themes.list()
+  await themes.install('cherry-blossom-dark')
+  await themes.importToml('schema = "shumora-theme/v1"')
+  await themes.remove('cherry-blossom-dark')
+  expect(invoke.mock.calls).toEqual([
+    ['theme_catalog'],
+    ['theme_list'],
+    ['theme_install', { spec: 'cherry-blossom-dark' }],
+    ['theme_import_toml', { raw: 'schema = "shumora-theme/v1"' }],
+    ['theme_remove', { id: 'cherry-blossom-dark' }]
+  ])
 })

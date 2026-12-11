@@ -39,7 +39,7 @@ it('keeps plugin search and category after visiting details and switching tabs',
   fireEvent.click(screen.getByRole('button', { name: 'Back to plugins' }))
   expect(screen.getByRole('searchbox', { name: 'Search plugins' })).toHaveProperty('value', 'node')
   expect(screen.getByRole('combobox', { name: 'Plugin category' })).toHaveProperty('value', 'runtime')
-  fireEvent.click(screen.getByRole('tab', { name: 'Packages' }))
+  fireEvent.click(screen.getByRole('tab', { name: 'Mod' }))
   fireEvent.click(screen.getByRole('tab', { name: 'Plugins' }))
   expect(await screen.findByRole('searchbox', { name: 'Search plugins' })).toHaveProperty('value', 'node')
   expect(screen.queryByRole('button', { name: 'Open Pi plugin' })).toBeNull()

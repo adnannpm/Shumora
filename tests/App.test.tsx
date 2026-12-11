@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
 import React from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { Session, WorkspaceAPI } from '../src/shared/types'
+import type { LauncherProfile } from '../src/shared/launcher-profiles'
 vi.mock('../src/renderer/src/TerminalPane', () => ({ TerminalPane: ({ session, visible, focused, autoFocusBlocked, onFocus }: { session: Session; visible: boolean; focused: boolean; autoFocusBlocked: boolean; onFocus: () => void }) => <div data-testid={session.id} data-visible={visible} data-focused={focused && !autoFocusBlocked} onClick={onFocus}>{session.error}</div> }))
 import App from '../src/renderer/src/App'
 import { Provider } from '../src/renderer/src/Provider'
+import { layoutPresetsKey } from '../src/renderer/src/layout-presets'
 beforeEach(() => {
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
   vi.stubGlobal('localStorage', { getItem: () => 'true', setItem() {} })
@@ -96,6 +98,69 @@ async function launchCli(group: number) {
   fireEvent.keyDown(menu, { key: 'Enter' })
 }
 
+it('saves, reapplies and deletes named layouts from the terminal toolbar', async () => {
+  const storage = new Map<string, string>()
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => storage.get(key) ?? null,
+    setItem: (key: string, value: string) => storage.set(key, value),
+  })
+  const api = setup(3)
+  await screen.findByRole('tab', { name: 'Pi 1' })
+
+  async function openPresets() {
+    fireEvent.click(await screen.findByRole('button', { name: 'Layout presets' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Layout presets' })
+    await flushAnimationFrames()
+    return within(dialog)
+  }
+  function savePreset(dialog: ReturnType<typeof within>, name: string) {
+    fireEvent.change(dialog.getByRole('textbox', { name: 'Preset name' }), { target: { value: name } })
+    const save = dialog.getByRole('button', { name: 'Save current layout' }) as HTMLButtonElement
+    expect(save.disabled).toBe(false)
+    fireEvent.submit(save.form!)
+  }
+
+  let dialog = await openPresets()
+  savePreset(dialog, 'One pane')
+  fireEvent.click(dialog.getByRole('button', { name: 'Close' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Split down' }))
+  let separator = screen.getByRole('separator', { name: 'Resize terminal groups' })
+  fireEvent.keyDown(separator, { key: 'ArrowDown' })
+  fireEvent.keyDown(separator, { key: 'ArrowDown' })
+  dialog = await openPresets()
+  savePreset(dialog, 'Stacked')
+  expect(JSON.parse(storage.get(layoutPresetsKey)!)).toEqual([
+    { name: 'One pane', tree: 0 },
+    { name: 'Stacked', tree: { orientation: 'down', ratio: 60, first: 0, second: 1 } },
+  ])
+
+  fireEvent.click(dialog.getByRole('button', { name: 'Apply preset One pane' }))
+  await screen.findByRole('button', { name: 'Layout presets' })
+  expect(screen.queryByRole('separator', { name: 'Resize terminal groups' })).toBeNull()
+  expect(screen.getAllByRole('tab')).toHaveLength(3)
+
+  dialog = await openPresets()
+  fireEvent.click(dialog.getByRole('button', { name: 'Apply preset Stacked' }))
+  separator = await screen.findByRole('separator', { name: 'Resize terminal groups' })
+  expect(separator.getAttribute('aria-orientation')).toBe('horizontal')
+  expect(separator.getAttribute('aria-valuenow')).toBe('60')
+  expect(screen.getAllByRole('tab')).toHaveLength(3)
+  expect(screen.getByTestId('1').getAttribute('data-focused')).toBe('true')
+  expect(api.close).not.toHaveBeenCalled()
+  expect(api.create).not.toHaveBeenCalled()
+
+  fireEvent.click(screen.getByRole('button', { name: 'Zoom active pane' }))
+  expect(screen.queryByRole('separator', { name: 'Resize terminal groups' })).toBeNull()
+  dialog = await openPresets()
+  fireEvent.click(dialog.getByRole('button', { name: 'Apply preset Stacked' }))
+  await screen.findByRole('separator', { name: 'Resize terminal groups' })
+
+  dialog = await openPresets()
+  fireEvent.click(dialog.getByRole('button', { name: 'Delete preset One pane' }))
+  expect(dialog.queryByRole('button', { name: 'Apply preset One pane' })).toBeNull()
+  expect(JSON.parse(storage.get(layoutPresetsKey)!)).toHaveLength(1)
+})
+
 it('drags the native window only from empty title bar space, never from launcher items', async () => {
   setup()
   const startDragging = vi.fn(async () => {})
@@ -149,13 +214,56 @@ it('creates a named empty Space and keeps the existing terminal in Default', asy
   expect(api.close).not.toHaveBeenCalled()
 })
 
+it('opens project terminals at their root, moves the mounted tab and restores its membership', async () => {
+  const saved = new Map<string, string>()
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => saved.get(key) ?? null,
+    setItem: (key: string, value: string) => saved.set(key, value)
+  })
+  const api = setup()
+  await screen.findByRole('tab', { name: 'Pi 1' })
+  const pane = screen.getByTestId('1')
+  fireEvent.click(screen.getByRole('button', { name: 'New Space' }))
+  fireEvent.change(await screen.findByRole('textbox', { name: 'Space name' }), { target: { value: 'Project' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Choose folder' }))
+  await screen.findByText('/project')
+  fireEvent.click(screen.getByRole('button', { name: 'Create Space' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Default' }))
+  fireEvent.contextMenu(await screen.findByRole('tab', { name: 'Pi 1' }))
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Move to Project' }))
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Project' }).getAttribute('aria-pressed')).toBe('true'))
+  expect(screen.getByTestId('1')).toBe(pane)
+  expect(api.create).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: 'Default' }))
+  expect(screen.queryByRole('tab')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Project' }))
+  await launchCli(1)
+  await waitFor(() => expect(api.create).toHaveBeenCalledWith('/project'))
+  await screen.findByRole('tab', { name: 'Pi 2' })
+  fireEvent.click(screen.getByRole('button', { name: 'Split down' }))
+  await screen.findByRole('separator', { name: 'Resize terminal groups' })
+  expect(api.input).not.toHaveBeenCalled()
+  expect(api.close).not.toHaveBeenCalled()
+  expect(api.stop).not.toHaveBeenCalled()
+  expect(api.restart).not.toHaveBeenCalled()
+
+  cleanup()
+  render(<Provider><App /></Provider>)
+  await screen.findByRole('tab', { name: 'Pi 2' })
+  expect(screen.getByRole('tablist', { name: 'Session group 1' }).contains(screen.getByRole('tab', { name: 'Pi 1' }))).toBe(true)
+  expect(screen.getByRole('tablist', { name: 'Session group 2' }).contains(screen.getByRole('tab', { name: 'Pi 2' }))).toBe(true)
+  expect(screen.getByRole('button', { name: 'Project' }).title).toBe('/project')
+  fireEvent.click(screen.getByRole('button', { name: 'Default' }))
+  expect(screen.queryByRole('tab')).toBeNull()
+})
+
 it('renames and closes a Space from its left-click actions menu', async () => {
   const api = setup()
   await screen.findByRole('tab', { name: 'Pi 1' })
   fireEvent.click(screen.getByRole('button', { name: 'Actions for Default' }))
-  await selectMenuItem(await screen.findByRole('menuitem', { name: 'Rename Space' }))
+  await selectMenuItem(await screen.findByRole('menuitem', { name: 'Edit Space' }))
   fireEvent.change(await screen.findByRole('textbox', { name: 'Space name' }), { target: { value: 'Backend' } })
-  fireEvent.click(screen.getByRole('button', { name: 'Rename' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
   const actions = await screen.findByRole('button', { name: 'Actions for Backend' })
   expect(screen.getByRole('tab', { name: 'Pi 1' })).toBeTruthy()
   fireEvent.click(actions)
@@ -185,6 +293,19 @@ it('starts with empty Agents and launches a detected harness only after selectin
   await waitFor(() => expect(api.create).toHaveBeenCalledWith('/tmp', 'codex'))
 })
 
+it('offers the detected Antigravity launcher and launches it in the selected directory', async () => {
+  const api = setup()
+  await screen.findByRole('tab', { name: 'Pi 1' })
+  vi.mocked(api.creationFolder).mockResolvedValue('/workspace/selected group')
+  vi.mocked(window.terminalAgent!.status).mockResolvedValue({ active: 'pi', canChange: true, installed: { pi: false, opencode: false }, launchers: ['antigravity'] })
+  fireEvent.click(screen.getByRole('button', { name: 'New session options in group 1' }))
+  const antigravity = await screen.findByRole('menuitem', { name: 'Antigravity' })
+  expect(antigravity.querySelector('[data-harness="antigravity"]')?.getAttribute('aria-hidden')).toBe('true')
+  expect(screen.queryByRole('menuitem', { name: 'Gemini CLI' })).toBeNull()
+  await selectMenuItem(antigravity)
+  await waitFor(() => expect(api.create).toHaveBeenCalledExactlyOnceWith('/workspace/selected group', 'antigravity'))
+})
+
 it('hides Search on manual collapse, then finds a terminal by title or folder after expanding', async () => {
   const api = setup()
   const first = await screen.findByRole('tab', { name: 'Pi 1' })
@@ -198,15 +319,15 @@ it('hides Search on manual collapse, then finds a terminal by title or folder af
   fireEvent.click(screen.getByRole('button', { name: 'Expand sidebar' }))
   expect(screen.getByRole('button', { name: 'All' })).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: 'Search terminals' }))
-  await screen.findByRole('dialog', { name: 'Search terminals' })
-  const search = screen.getByRole('searchbox', { name: 'Tab title or folder' })
+  const results = within(await screen.findByRole('dialog', { name: 'Search terminals' }))
+  const search = results.getByRole('searchbox', { name: 'Tab title or folder' })
   fireEvent.change(search, { target: { value: 'not a terminal' } })
   expect(screen.getByText('No matching terminals.')).toBeTruthy()
   fireEvent.change(search, { target: { value: 'PI 1' } })
-  expect(screen.getByRole('button', { name: /Pi 1/ })).toBeTruthy()
-  expect(screen.queryByRole('button', { name: /Pi 2/ })).toBeNull()
+  expect(results.getByRole('button', { name: /Pi 1/ })).toBeTruthy()
+  expect(results.queryByRole('button', { name: /Pi 2/ })).toBeNull()
   fireEvent.change(search, { target: { value: '/PROJECT' } })
-  expect(screen.getByRole('button', { name: /Pi 2.*project/ })).toBeTruthy()
+  expect(results.getByRole('button', { name: /Pi 2.*project/ })).toBeTruthy()
   fireEvent.keyDown(search, { key: 'Enter' })
   await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Search terminals' })).toBeNull())
   expect(screen.getByTestId('2').getAttribute('data-focused')).toBe('true')
@@ -254,6 +375,89 @@ function flushAnimationFrames() {
   })
 }
 
+it('manages profiles from the plus menu and only launches explicitly in the chosen group’s live directory', async () => {
+  let profiles: LauncherProfile[] = [{
+    id: 'missing',
+    name: 'Missing CLI',
+    executable: '/missing',
+    args: [],
+    unavailableReason: '/missing was not found or is not executable.'
+  }]
+  const launcher = {
+    list: vi.fn(async () => profiles),
+    save: vi.fn(async (input: Omit<LauncherProfile, 'id' | 'unavailableReason'>, id = 'custom') => {
+      const profile = { ...input, id, unavailableReason: null }
+      profiles = [...profiles.filter(item => item.id !== id), profile]
+      return profile
+    }),
+    remove: vi.fn(async (id: string) => { profiles = profiles.filter(item => item.id !== id) }),
+    launch: vi.fn(async (_id: string, cwd?: string): Promise<Session> => ({
+      id: 'launched', name: 'Local tool', cwd: cwd!, agent: 'custom', status: 'running', generation: 1
+    }))
+  }
+  vi.stubGlobal('launcherProfiles', launcher)
+  const workspace = setup()
+  vi.mocked(workspace.creationFolder).mockResolvedValue('/project/live directory')
+  await screen.findByRole('tab', { name: 'Pi 1' })
+  fireEvent.click(screen.getByRole('button', { name: 'New terminal in folder…' }))
+  await screen.findByRole('tab', { name: 'Pi 2' })
+  fireEvent.click(screen.getByRole('button', { name: 'Split right' }))
+
+  async function openLauncher(name = 'New session options in group 2') {
+    const trigger = screen.getByRole('button', { name })
+    fireEvent.click(trigger)
+    return waitFor(() => {
+      const menu = document.getElementById(trigger.getAttribute('data-controls') ?? '')
+      expect(menu).not.toBeNull()
+      expect(document.activeElement).toBe(menu)
+      return within(menu!)
+    })
+  }
+  async function manageProfiles(name?: string) {
+    const menu = await openLauncher(name)
+    await selectMenuItem(menu.getByRole('menuitem', { name: 'Manage launcher profiles…' }))
+    await screen.findByRole('dialog', { name: 'Launcher profiles' })
+  }
+  await manageProfiles()
+  await screen.findByText('/missing was not found or is not executable.')
+  fireEvent.click(screen.getByRole('button', { name: 'New profile' }))
+  fireEvent.change(screen.getByRole('textbox', { name: 'Profile name' }), { target: { value: 'Local tool' } })
+  fireEvent.change(screen.getByRole('textbox', { name: 'Executable' }), { target: { value: '/opt/my tool' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Add argument' }))
+  fireEvent.change(screen.getByRole('textbox', { name: 'Argument 1' }), { target: { value: 'two words; $(literal)' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Add argument' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Save profile' }))
+  await screen.findByText('Executable available')
+  expect(launcher.save).toHaveBeenCalledWith({
+    name: 'Local tool', executable: '/opt/my tool', args: ['two words; $(literal)', '']
+  }, undefined)
+  expect(launcher.launch).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+  const menu = await openLauncher()
+  const missing = await menu.findByRole('menuitem', { name: /Missing CLI/ })
+  expect(missing.getAttribute('aria-disabled')).toBe('true')
+  expect(missing.textContent).toContain('was not found or is not executable')
+  expect(menu.getByRole('menuitem', { name: 'CLI' })).toBeTruthy()
+  expect(menu.getByRole('menuitem', { name: 'OpenCode' })).toBeTruthy()
+  await selectMenuItem(menu.getByRole('menuitem', { name: /Local tool/ }))
+  const tab = await screen.findByRole('tab', { name: 'Local tool' })
+  expect(workspace.creationFolder).toHaveBeenCalledExactlyOnceWith('2')
+  expect(launcher.launch).toHaveBeenCalledExactlyOnceWith('custom', '/project/live directory')
+  expect(tab.closest('[role="tablist"]')).toBe(screen.getByRole('tablist', { name: 'Session group 2' }))
+  expect(workspace.create).toHaveBeenCalledTimes(1)
+
+  await manageProfiles('New session options in focused pane')
+  fireEvent.click(await screen.findByRole('button', { name: 'Edit profile Local tool' }))
+  expect((screen.getByRole('textbox', { name: 'Argument 1' }) as HTMLInputElement).value).toBe('two words; $(literal)')
+  fireEvent.change(screen.getByRole('textbox', { name: 'Profile name' }), { target: { value: 'Renamed tool' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save profile' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Delete profile Renamed tool' }))
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Delete profile Renamed tool' })).toBeNull())
+  expect(launcher.remove).toHaveBeenCalledExactlyOnceWith('custom')
+  expect(launcher.launch).toHaveBeenCalledTimes(1)
+  expect(tab.isConnected).toBe(true)
+})
+
 async function selectMenuItem(item: HTMLElement) {
   fireEvent.pointerDown(item, { pointerType: 'mouse', button: 0 })
   await waitFor(() => expect(item.hasAttribute('data-highlighted')).toBe(true))
@@ -274,6 +478,10 @@ it('offers CLI and available harnesses and creates in the clicked group folder w
   const code = await screen.findByRole('menuitem', { name: 'OpenCode' })
   await waitFor(() => expect(code.hasAttribute('data-disabled')).toBe(false))
   expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual(['CLI', 'Pi', 'OpenCode'])
+  const agents = screen.getByRole('group', { name: 'Start an agent' })
+  expect(agents.contains(code)).toBe(true)
+  expect(agents.contains(screen.getByRole('menuitem', { name: 'CLI' }))).toBe(false)
+  for (const item of screen.getAllByRole('menuitem')) expect(item.querySelector('[data-harness][aria-hidden="true"]')).toBeTruthy()
   await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('menu')))
 
   await selectMenuItem(code)
@@ -317,7 +525,7 @@ it('switches directly between group launchers without a late dismissal closing t
 
   await waitFor(() => expect(second.getAttribute('aria-expanded')).toBe('true'))
   await waitFor(() => expect(first.getAttribute('aria-expanded')).toBe('false'))
-  expect(screen.getByRole('menu')).toBeTruthy()
+  await waitFor(() => expect(screen.getAllByRole('menu')).toHaveLength(1))
 })
 it('refreshes installation status on opening and supports keyboard dismissal with focus return', async () => {
   setup()
@@ -376,6 +584,9 @@ it('shows activity and an unread badge for a hidden agent, clearing it when sele
   await screen.findByRole('tab', { name: 'Pi 2' })
   fireEvent.click(screen.getByRole('tab', { name: 'Pi 1' }))
   const listener = vi.mocked(api.onEvent).mock.calls[0][0]
+  act(() => listener({ type: 'activity', id: '2', generation: 0, activity: 'error' }))
+  expect(screen.queryByLabelText('Unread agent update')).toBeNull()
+  expect(screen.getByRole('tab', { name: 'Pi 2' }).textContent).not.toContain('Agent error')
   act(() => listener({ type: 'activity', id: '2', generation: 1, activity: 'working' }))
   expect(screen.getByRole('tab', { name: 'Pi 2' }).textContent).toContain('Working')
   act(() => listener({ type: 'activity', id: '2', generation: 1, activity: 'done' }))
@@ -516,9 +727,12 @@ it('explicitly creates a split partner when only one tab exists', async () => {
 })
 it('opens only rename and duplicate on right click and renames the selected tab', async () => {
   const api = setup(2)
-  fireEvent.contextMenu(await screen.findByRole('tab', { name: 'Pi 1' }))
-  expect(screen.getByRole('tab', { name: 'Pi 1' }).getAttribute('aria-selected')).toBe('true')
-  expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual(['Rename', 'Duplicate'])
+  const tab = await screen.findByRole('tab', { name: 'Pi 1' })
+  await flushAnimationFrames()
+  fireEvent.contextMenu(tab)
+  expect(tab.getAttribute('aria-selected')).toBe('true')
+  const menu = within(await screen.findByRole('menu', { name: 'Pi 1' }))
+  expect(menu.getAllByRole('menuitem').map(item => item.textContent)).toEqual(['Rename', 'Duplicate'])
   fireEvent.click(screen.getByRole('menuitem', { name: 'Rename' }))
   expect(screen.queryByRole('menu')).toBeNull()
   const input = screen.getByRole('textbox', { name: 'Rename terminal' })
@@ -704,4 +918,63 @@ it('zooms one of three panes and restores its focus and split geometry', async (
   expect(api.close).toHaveBeenCalledTimes(1)
   expect(api.stop).not.toHaveBeenCalled()
   expect(api.restart).not.toHaveBeenCalled()
+})
+
+it('groups live activity across Spaces and hidden split groups without restarting a session', async () => {
+  const saved = new Map<string, string>([
+    ['shumora.terminal-spaces', JSON.stringify({ active: 'default', spaces: [
+      { id: 'default', name: 'Default', layout: {
+        groups: [{ ids: ['1', '3'], active: '1' }, { ids: ['2'], active: '2' }],
+        focused: 0, orientation: 'right', tree: { orientation: 'right', ratio: 50, first: 0, second: 1 }
+      } },
+      { id: 'other', name: 'Other', layout: {
+        groups: [{ ids: ['4'], active: '4' }], focused: 0, orientation: 'right', tree: 0
+      } }
+    ] })]
+  ])
+  vi.stubGlobal('localStorage', { getItem: (key: string) => saved.get(key) ?? null, setItem: (key: string, value: string) => saved.set(key, value) })
+  const api = setup(4)
+  await screen.findByRole('tab', { name: 'Pi 1' })
+  const pane = screen.getByTestId('2')
+  fireEvent.click(screen.getByRole('button', { name: 'Zoom active pane' }))
+  expect(pane.getAttribute('data-visible')).toBe('false')
+  const listener = vi.mocked(api.onEvent).mock.calls[0][0]
+  act(() => {
+    listener({ type: 'activity', id: '2', generation: 1, activity: 'waiting' })
+    listener({ type: 'activity', id: '4', generation: 1, activity: 'error' })
+    listener({ type: 'activity', id: '3', generation: 1, activity: 'done' })
+    listener({ type: 'activity', id: '1', generation: 0, activity: 'waiting' })
+  })
+  const inbox = screen.getByRole('button', { name: 'Agent Inbox' })
+  expect(inbox.getAttribute('aria-description')).toBe('Sessions needing attention: 3')
+  fireEvent.click(inbox)
+  const page = screen.getByRole('main', { name: 'Agent Inbox' })
+  expect(within(page).getAllByRole('region').map(section => section.querySelector('h2')?.textContent))
+    .toEqual(['Waiting for input', 'Agent error', 'Recently completed'])
+  expect(within(page).queryByRole('button', { name: /Pi 1/ })).toBeNull()
+  expect(within(page).getByRole('button', { name: /Pi 4.*Other/ })).toBeTruthy()
+  fireEvent.click(within(page).getByRole('button', { name: /Pi 2.*Session group 2/ }))
+  expect(screen.getByTestId('2')).toBe(pane)
+  expect(pane.getAttribute('data-visible')).toBe('true')
+  expect(pane.getAttribute('data-focused')).toBe('true')
+
+  fireEvent.click(inbox)
+  fireEvent.click(screen.getByRole('button', { name: /Pi 4.*Other/ }))
+  expect(screen.getByRole('tab', { name: 'Pi 4' }).getAttribute('aria-selected')).toBe('true')
+  fireEvent.click(inbox)
+  fireEvent.click(screen.getByRole('button', { name: /Pi 3.*Default/ }))
+  expect(screen.getByRole('tab', { name: 'Pi 3' }).getAttribute('aria-selected')).toBe('true')
+  fireEvent.click(inbox)
+  expect(screen.queryByRole('region', { name: 'Recently completed' })).toBeNull()
+
+  act(() => {
+    listener({ type: 'activity', id: '2', generation: 1, activity: 'working' })
+    listener({ type: 'removed', id: '4' })
+  })
+  expect(screen.getByRole('heading', { name: 'No agents need attention' })).toBeTruthy()
+  expect(api.create).not.toHaveBeenCalled()
+  expect(api.close).not.toHaveBeenCalled()
+  expect(api.stop).not.toHaveBeenCalled()
+  expect(api.restart).not.toHaveBeenCalled()
+  expect(api.input).not.toHaveBeenCalled()
 })

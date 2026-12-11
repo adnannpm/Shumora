@@ -5,15 +5,16 @@ export interface Session {
   id: string
   name: string
   cwd: string
-  agent: LaunchHarness | 'shell'
+  agent: LaunchHarness | 'shell' | 'custom'
   status: 'running' | 'exited' | 'error'
   generation: number
   activity?: AgentActivity
+  resume?: { agent: Session['agent']; sessionId: string }
   error?: string
   exitCode?: number
 }
 export interface Snapshot { session: Session; output: string; seq: number; truncated?: boolean }
-export type SessionEvent = { type: 'activity'; id: string; generation: number; activity: AgentActivity } | { type: 'opened'; session: Session } | { type: 'removed'; id: string } | { type: 'state'; session: Session } | { type: 'data'; id: string; generation: number; seq: number; data: string }
+export type SessionEvent = { type: 'activity'; id: string; generation: number; activity: AgentActivity | null } | { type: 'opened'; session: Session } | { type: 'removed'; id: string } | { type: 'state'; session: Session } | { type: 'data'; id: string; generation: number; seq: number; data: string }
 export type GitChangeKind = 'modified' | 'added' | 'deleted' | 'renamed' | 'untracked' | 'conflicted'
 export interface GitLineStats { insertions?: number; deletions?: number; binary: boolean }
 export interface GitFileChange {
@@ -72,11 +73,27 @@ export interface RouterAuthAPI {
   routerLogout(): Promise<void>
 }
 
+export type WorkspaceRecoveryChoice = 'restore' | 'reset'
+export type WorkspaceOpen =
+  | { status: 'ready'; sessions: Session[]; layout: unknown; useLegacy: boolean }
+  | { status: 'recovery'; savedAt: number | null }
+
+export interface TerminalOutputSettings { enabled: boolean; limitKib: number }
+
 export interface WorkspaceAPI {
+  terminalOutputSettings?(): Promise<TerminalOutputSettings>
+  configureTerminalOutput?(settings: TerminalOutputSettings): Promise<void>
+  clearSavedTerminalOutput?(): Promise<void>
+  previousTerminalOutput?(id: string): Promise<string | null>
+  openWorkspace?(legacyInvalid: boolean, choice?: WorkspaceRecoveryChoice): Promise<WorkspaceOpen>
+  saveWorkspaceLayout?(layout: unknown): Promise<void>
   routerAuth?: RouterAuthAPI
+  exportWorkspacePreferences?(json: string): Promise<boolean>
   importElectronTabs?(): Promise<number | null>
   skillStatus?(): Promise<Record<string, number>>
   onSkillsChange?(callback: (counts: Record<string, number>) => void): () => void
+  notifyAgentWaiting?(id: string, generation: number, language: 'en' | 'id' | 'zh'): Promise<void>
+  onAgentNotificationFocus?(callback: (target: { id: string; generation: number }) => void): () => void
   notificationsEnabled?(): Promise<boolean>
   setNotificationsEnabled?(enabled: boolean): Promise<void>
   list(): Promise<Session[]>
@@ -88,6 +105,8 @@ export interface WorkspaceAPI {
   close(id: string): Promise<boolean>
   stop(id: string): Promise<void>
   restart(id: string): Promise<Session>
+  resumeClaude?(id: string): Promise<Session>
+  openRegularShell?(id: string): Promise<Session>
   rename(id: string, name: string): Promise<Session>
   folder(): Promise<string>
   chooseFolder(defaultPath?: string): Promise<string | null>

@@ -1,14 +1,14 @@
 import { useLanguage } from './Language'
 import { useEffect, useState } from 'react'
 import { Tabs } from '@chakra-ui/react'
-import { Packages } from './Packages'
 import { PackageDetails } from './PackageDetails'
 import { LibraryUpdates } from './LibraryUpdates'
+import { ThemeExtensions } from './ThemeExtensions'
 import { RouterCard, RouterDetails, PiCard } from './RouterPlugin'
 import { RuntimeCard, NodeDetails } from './RuntimePlugins'
 import { managerPluginInfo } from './manager-plugin-info'
 import type { ManagerPluginId, RouterPlugin } from '../../shared/plugins'
-import type { PackageQuery, PiPackage } from '../../shared/packages'
+import type { PiPackage } from '../../shared/packages'
 
 const pluginCatalog = [
   { id: '9router', name: '9router', category: 'gateway', description: 'A self-hosted AI gateway for coding tools, with provider routing, automatic fallback, and quota tracking.' },
@@ -23,15 +23,12 @@ export function Library({ onPluginStatus, initialPlugin = null, initialPackage, 
   const { t } = useLanguage()
   const [details, setDetails] = useState<'9router' | 'pi' | 'node' | 'opencode' | ManagerPluginId | null>(initialPlugin)
   const [packageTarget, setPackageTarget] = useState<string | undefined>(initialPackage)
-  const [tab, setTab] = useState('package')
+  const [tab, setTab] = useState('mod')
   const [pluginSearch, setPluginSearch] = useState('')
   const [pluginCategory, setPluginCategory] = useState('')
   const search = pluginSearch.trim().toLocaleLowerCase()
   const visiblePlugins = pluginCatalog.filter(plugin => (!pluginCategory || plugin.category === pluginCategory) &&
     `${plugin.name} ${plugin.description} ${t(plugin.description)}`.toLocaleLowerCase().includes(search))
-  // Catalog browsing state (page/search/type/sort) is kept here so it survives
-  // opening and closing a package detail page.
-  const [query, setQuery] = useState<PackageQuery>({ page: 1, search: '', type: initialType, sort: 'downloads' })
   const [selectedPackage, setSelectedPackage] = useState<PiPackage>()
   const [packageError, setPackageError] = useState('')
 
@@ -48,23 +45,20 @@ export function Library({ onPluginStatus, initialPlugin = null, initialPackage, 
   // footer) rather than nested inside the Library heading/tab shell.
   if (details === 'node') return <NodeDetails onBack={() => { setDetails(null); setTab('plugin') }} />
   if (details) return <RouterDetails key={details} pi={details === 'pi'} opencode={details === 'opencode'} managerId={['pnpm', 'bun', 'yarn'].includes(details) ? details as ManagerPluginId : undefined} onStatus={onPluginStatus} onBack={() => { setDetails(null); setTab('plugin') }} />
-  if (selectedPackage) return <PackageDetails browseOnly={browseOnly} key={selectedPackage.name} item={selectedPackage} onBack={() => { setSelectedPackage(undefined); setPackageTarget(undefined) }} />
+  if (selectedPackage) return <PackageDetails key={selectedPackage.name} item={selectedPackage} onBack={() => { setSelectedPackage(undefined); setPackageTarget(undefined) }} />
   return <main className="library-page flex min-w-0 flex-1 flex-col">
     <header className="toolbar"><h1>{t("Library")}</h1>{!browseOnly && <LibraryUpdates onView={item => item.kind === 'package' ? setPackageTarget(item.name) : setDetails(item.id as 'pi' | '9router' | 'opencode')} />}</header>
-    {browseOnly && <p role="status" className="exit-note">Package browsing and installation status are available. Installing packages and managing plugins are not available in this preview.</p>}
+    {browseOnly && <p role="status" className="exit-note">Browse Pi packages and check their installation status. Plugin management is not available in this preview.</p>}
     {packageError && <p className="plugin-error" role="alert">{t(packageError)}</p>}
     <Tabs.Root value={tab} onValueChange={({ value }) => setTab(value)} variant="line" fitted lazyMount unmountOnExit colorPalette="brand" className="library-tabs">
       <Tabs.List aria-label={t("Library categories")} className="library-tablist">
-        <Tabs.Trigger value="package">{t("Packages")}</Tabs.Trigger>
+        <Tabs.Trigger value="mod">{t("Mod")}</Tabs.Trigger>
         <Tabs.Trigger value="plugin" disabled={browseOnly}>{t("Plugins")}</Tabs.Trigger>
+        <Tabs.Trigger value="theme">{t("Themes")}</Tabs.Trigger>
         <Tabs.Indicator />
       </Tabs.List>
-      <Tabs.Content value="package" className="library-content">
-        <Packages
-          query={query}
-          onQueryChange={patch => setQuery(previous => ({ ...previous, ...patch }))}
-          onSelect={setSelectedPackage}
-        />
+      <Tabs.Content value="mod" className="library-content">
+        {/* Mod content is empty for now — no data yet. */}
       </Tabs.Content>
       <Tabs.Content value="plugin" className="library-content">
         <div className="router-control-actions plugin-filters">
@@ -78,6 +72,9 @@ export function Library({ onPluginStatus, initialPlugin = null, initialPackage, 
           : id === 'pi' ? <PiCard key={id} onOpen={() => setDetails(id)} />
           : <RuntimeCard key={id} kind={id} onOpen={() => setDetails(id)} />)}</div>
         {!visiblePlugins.length && <p role="status">{t('No matching plugins.')}</p>}
+      </Tabs.Content>
+      <Tabs.Content value="theme" className="library-content">
+        <ThemeExtensions />
       </Tabs.Content>
     </Tabs.Root>
   </main>

@@ -9,7 +9,7 @@ async function start() {
   try {
     // Browser-only smoke tests inject a mock workspace into the Vite dev page.
     if (!import.meta.env.DEV || !window.workspace) await installTauriHost()
-    createRoot(node).render(<Provider><ReleaseNotesProvider><App tauriPreview /></ReleaseNotesProvider></Provider>)
+    createRoot(node).render(<Provider><ReleaseNotesProvider deferStartup><App tauriPreview /></ReleaseNotesProvider></Provider>)
   } catch (error) {
     node.setAttribute('role', 'alert')
     node.textContent = `Could not start Shumora: ${String(error)}`

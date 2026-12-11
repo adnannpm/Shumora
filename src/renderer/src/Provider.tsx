@@ -41,7 +41,7 @@ const system = createSystem(defaultConfig, defineConfig({
         subtle: { value: { base: 'var(--selected)', _dark: 'var(--selected)' } },
         muted: { value: { base: 'var(--selected)', _dark: 'var(--selected)' } },
         emphasized: { value: { base: 'var(--selected)', _dark: 'var(--selected)' } },
-        focusRing: { value: { base: 'var(--accent)', _dark: 'var(--accent)' } }
+        focusRing: { value: { base: 'var(--focus)', _dark: 'var(--focus)' } }
       }
     } }
   }
