@@ -356,6 +356,37 @@ it('refits both live panes after a font size change and preserves focus and outp
   } finally { act(() => setTerminalPreferences(terminalDefaults)) }
 })
 
+it('resumes only on explicit request and offers a regular shell if the saved conversation is unavailable', async () => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
+  const session: Session = { id: 'saved', name: 'Claude Code 1', cwd: '/project', agent: 'shell',
+    status: 'exited', generation: 0, resume: { agent: 'claude', sessionId: '550e8400-e29b-41d4-a716-446655440000' } }
+  const resumeClaude = vi.fn(async () => { throw Error('The original working directory is unavailable.') })
+  const openRegularShell = vi.fn(async () => ({ ...session, resume: undefined }))
+  window.workspace = { resumeClaude, openRegularShell, snapshot: async () => ({ session, output: '', seq: 0 }), onEvent: () => () => {} } as any
+  const props = { visible: true, focused: true, onFocus() {} }
+  const view = render(<Provider><TerminalPane {...props} session={session} /></Provider>)
+  await waitFor(() => expect(terminals).toHaveLength(1))
+  expect(resumeClaude).not.toHaveBeenCalled()
+  expect(openRegularShell).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: 'Resume Claude Code' }))
+  expect((await screen.findByRole('alert')).textContent).toContain('original working directory is unavailable')
+  expect(resumeClaude).toHaveBeenCalledExactlyOnceWith('saved')
+  fireEvent.click(screen.getByRole('button', { name: 'Open regular shell' }))
+  await waitFor(() => expect(openRegularShell).toHaveBeenCalledExactlyOnceWith('saved'))
+  view.rerender(<Provider><TerminalPane {...props} session={{ ...session, generation: 1, status: 'running', resume: undefined }} /></Provider>)
+  expect(screen.queryByRole('button', { name: 'Resume Claude Code' })).toBeNull()
+})
+
+it('does not offer Claude Code resume for another agent’s saved conversation', () => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
+  const session: Session = { id: 'other', name: 'Other tab', cwd: '/project', agent: 'shell',
+    status: 'exited', generation: 0, resume: { agent: 'codex', sessionId: '550e8400-e29b-41d4-a716-446655440000' } }
+  window.workspace = { resumeClaude: vi.fn(), openRegularShell: vi.fn(), snapshot: async () => ({ session, output: '', seq: 0 }), onEvent: () => () => {} } as any
+  render(<Provider><TerminalPane session={session} visible focused={false} onFocus={() => {}} /></Provider>)
+  expect(screen.queryByRole('button', { name: 'Resume Claude Code' })).toBeNull()
+  expect(screen.getByRole('button', { name: 'Open regular shell' })).toBeTruthy()
+})
+
 it('shows previous output as read-only only in its pane, without writing it to the terminal', async () => {
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
   const first: Session = { id: 'one', name: 'Pi 1', cwd: '/tmp', agent: 'pi', status: 'running', generation: 1 }

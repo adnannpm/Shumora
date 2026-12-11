@@ -10,7 +10,7 @@ path = "src/main.rs"
 required-features = ["desktop"]
 
 [features]
-desktop = ["dep:tauri", "dep:tauri-build", "dep:arboard", "dep:rfd", "dep:reqwest"]
+desktop = ["dep:tauri", "dep:tauri-build", "dep:arboard", "dep:rfd", "dep:reqwest", "dep:tauri-plugin-notification"]
 custom-protocol = ["desktop", "tauri/custom-protocol"]
 
 [dependencies]
@@ -27,6 +27,7 @@ uuid = { version = "1", features = ["v4"] }
 tauri = { version = "=2.12.6", optional = true }
 arboard = { version = "3.7", default-features = false, optional = true }
 rfd = { version = "0.16", default-features = false, features = ["gtk3"], optional = true }
+tauri-plugin-notification = { version = "=2.8.1", optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 rustix = { version = "1", features = ["fs", "net", "process", "stdio"] }

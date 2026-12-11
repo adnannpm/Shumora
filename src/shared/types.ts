@@ -9,6 +9,7 @@ export interface Session {
   status: 'running' | 'exited' | 'error'
   generation: number
   activity?: AgentActivity
+  resume?: { agent: Session['agent']; sessionId: string }
   error?: string
   exitCode?: number
 }
@@ -91,6 +92,8 @@ export interface WorkspaceAPI {
   importElectronTabs?(): Promise<number | null>
   skillStatus?(): Promise<Record<string, number>>
   onSkillsChange?(callback: (counts: Record<string, number>) => void): () => void
+  notifyAgentWaiting?(id: string, generation: number, language: 'en' | 'id' | 'zh'): Promise<void>
+  onAgentNotificationFocus?(callback: (target: { id: string; generation: number }) => void): () => void
   notificationsEnabled?(): Promise<boolean>
   setNotificationsEnabled?(enabled: boolean): Promise<void>
   list(): Promise<Session[]>
@@ -102,6 +105,8 @@ export interface WorkspaceAPI {
   close(id: string): Promise<boolean>
   stop(id: string): Promise<void>
   restart(id: string): Promise<Session>
+  resumeClaude?(id: string): Promise<Session>
+  openRegularShell?(id: string): Promise<Session>
   rename(id: string, name: string): Promise<Session>
   folder(): Promise<string>
   chooseFolder(defaultPath?: string): Promise<string | null>

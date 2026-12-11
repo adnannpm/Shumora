@@ -377,3 +377,161 @@ fn creation_folder_follows_each_shell_and_falls_back_for_a_deleted_directory() {
     drop(sessions);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn restores_claude_conversation_without_auto_launch_and_resumes_exact_id_in_original_directory() {
+    let dir = std::env::temp_dir().join(format!("shumora claude {}", Uuid::new_v4()));
+    fs::create_dir(&dir).unwrap();
+    let dir = dir.canonicalize().unwrap();
+    let fake = dir.join("claude");
+    fs::write(
+        &fake,
+        "#!/bin/sh\nprintf '%s|%s|%s|%s' \"$PWD\" \"$#\" \"$1\" \"$2\"\n",
+    )
+    .unwrap();
+    fs::set_permissions(&fake, fs::Permissions::from_mode(0o700)).unwrap();
+    let launch = |agent, cwd: &Path| {
+        let mut cmd = CommandBuilder::new(cwd.join(Agent::executable(agent)));
+        cmd.cwd(cwd);
+        Ok(cmd)
+    };
+    let sessions = Sessions::new(launch, 512_000);
+    let events = sessions.subscribe();
+    let fresh = sessions.create(&dir, Agent::Claude).unwrap();
+    let reference = fresh.resume.clone().unwrap();
+    assert_eq!(reference.agent, Agent::Claude);
+    assert!(Uuid::parse_str(&reference.session_id).is_ok());
+    finished(&events);
+    assert_eq!(
+        sessions.snapshot(&fresh.id).unwrap().output,
+        format!("{}|2|--session-id|{}", dir.display(), reference.session_id)
+    );
+
+    let profile = dir.join("workspace.json");
+    shumora_tauri::workspace_store::save(&profile, &[fresh.clone().into()]).unwrap();
+    let saved = shumora_tauri::workspace_store::load(&profile)
+        .unwrap()
+        .unwrap();
+    let persisted = fs::read_to_string(&profile).unwrap();
+    assert!(persisted.contains(&reference.session_id));
+    assert!(!persisted.contains("--session-id"));
+    drop(sessions);
+
+    let restored = Sessions::new(launch, 512_000);
+    let events = restored.subscribe();
+    restored.restore(saved).unwrap();
+    assert!(events.try_recv().is_err());
+    let placeholder = restored.snapshot(&fresh.id).unwrap();
+    assert_eq!(placeholder.session.status, Status::Exited);
+    assert_eq!(placeholder.session.generation, 0);
+    assert!(placeholder.output.is_empty());
+    assert!(restored.restart(&fresh.id).is_err());
+    restored.resume_claude(&fresh.id).unwrap();
+    finished(&events);
+    assert_eq!(
+        restored.snapshot(&fresh.id).unwrap().output,
+        format!("{}|2|--resume|{}", dir.display(), reference.session_id)
+    );
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn rejects_cross_agent_and_invalid_references_without_starting_then_can_open_a_regular_shell() {
+    use shumora_tauri::{sessions::ResumeReference, workspace_store::SavedSession};
+    let dir = std::env::temp_dir().join(format!("shumora bad-ref {}", Uuid::new_v4()));
+    fs::create_dir(&dir).unwrap();
+    let dir = dir.canonicalize().unwrap();
+    let sessions = Sessions::new(command("printf 'regular shell'"), 512_000);
+    let events = sessions.subscribe();
+    sessions
+        .restore(vec![
+            SavedSession {
+                id: "cross-agent".into(),
+                name: "Other conversation".into(),
+                cwd: dir.clone(),
+                resume: Some(ResumeReference {
+                    agent: Agent::Codex,
+                    session_id: Uuid::new_v4().to_string(),
+                }),
+            },
+            SavedSession {
+                id: "invalid".into(),
+                name: "Invalid conversation".into(),
+                cwd: dir.clone(),
+                resume: Some(ResumeReference {
+                    agent: Agent::Claude,
+                    session_id: "--dangerous-flag".into(),
+                }),
+            },
+        ])
+        .unwrap();
+    assert!(events.try_recv().is_err());
+    assert!(
+        sessions
+            .resume_claude("cross-agent")
+            .unwrap_err()
+            .contains("does not belong")
+    );
+    assert!(
+        sessions
+            .resume_claude("invalid")
+            .unwrap_err()
+            .contains("ID is invalid")
+    );
+    assert!(events.try_recv().is_err());
+    let fallback = sessions.open_regular_shell("invalid").unwrap();
+    assert_eq!(fallback.agent, Agent::Shell);
+    assert!(fallback.resume.is_none());
+    finished(&events);
+    assert_eq!(
+        sessions.snapshot("invalid").unwrap().output,
+        "regular shell"
+    );
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn missing_claude_conversation_reports_failure_and_shell_stays_available() {
+    use shumora_tauri::{sessions::ResumeReference, workspace_store::SavedSession};
+    let cwd = std::env::temp_dir().canonicalize().unwrap();
+    let sessions = Sessions::new(
+        |agent, cwd| {
+            let mut cmd = CommandBuilder::new("/bin/sh");
+            cmd.cwd(cwd);
+            cmd.args([
+                "-c",
+                if agent == Agent::Claude {
+                    "printf 'No conversation found'; exit 1"
+                } else {
+                    "printf 'regular shell'"
+                },
+            ]);
+            Ok(cmd)
+        },
+        512_000,
+    );
+    let events = sessions.subscribe();
+    sessions
+        .restore(vec![SavedSession {
+            id: "gone".into(),
+            name: "Old Claude".into(),
+            cwd,
+            resume: Some(ResumeReference {
+                agent: Agent::Claude,
+                session_id: Uuid::new_v4().to_string(),
+            }),
+        }])
+        .unwrap();
+    sessions.resume_claude("gone").unwrap();
+    finished(&events);
+    let failed = sessions.snapshot("gone").unwrap();
+    assert_eq!(failed.output, "No conversation found");
+    assert_eq!(failed.session.exit_code, Some(1));
+    assert!(failed.session.error.unwrap().contains("regular shell"));
+    sessions.open_regular_shell("gone").unwrap();
+    finished(&events);
+    let fallback = sessions.snapshot("gone").unwrap();
+    assert_eq!(fallback.output, "regular shell");
+    assert!(fallback.session.resume.is_none());
+    assert!(fallback.session.error.is_none());
+}

@@ -46,9 +46,12 @@ export function createTauriWorkspace(call: typeof invoke, supportsSavedOutput = 
     close: id => call('session_close', { id }),
     stop: id => call('session_stop', { id }),
     restart: id => call('session_restart', { id }),
+    resumeClaude: id => call('session_resume_claude', { id }),
+    openRegularShell: id => call('session_open_regular_shell', { id }),
     rename: (id, name) => call('session_rename', { id, name }),
     folder: () => call('workspace_folder'),
     chooseFolder: defaultPath => call('choose_folder', { defaultPath }),
+    notifyAgentWaiting: (id, generation, language) => call('notify_agent_waiting', { id, generation, language }),
     onEvent: callback => { listeners.add(callback); return () => { listeners.delete(callback) } },
     gitStatus: id => call('git_status', { id }),
     gitDiff: (id, path, area) => call('git_diff', { id, path, area }),
@@ -85,6 +88,14 @@ export async function installTauriHost() {
   await invoke('session_subscribe', { channel })
   const prompts = new Set<(request: GitAskPassRequest) => void>()
   await listen<GitAskPassRequest>('shumora-askpass', event => { for (const callback of prompts) callback(event.payload) })
+  workspace.onAgentNotificationFocus = callback => {
+    let active = true
+    const subscription = listen<{ id: string; generation: number }>('shumora-agent-notification-focus', event => {
+      if (active) callback(event.payload)
+    })
+    void subscription.catch(() => {})
+    return () => { active = false; void subscription.then(unlisten => unlisten()).catch(() => {}) }
+  }
   workspace.onGitAskPass = callback => { prompts.add(callback); return () => { prompts.delete(callback) } }
   window.workspace = workspace
   window.launcherProfiles = createTauriLauncherProfiles(invoke)
