@@ -1,4 +1,5 @@
 import { readFileSync, writeFileSync } from 'node:fs'
+import { pathToFileURL } from 'node:url'
 
 // Tauri's updater reads this manifest from the latest GitHub Release. Platform
 // keys and asset names are fixed by the updater runtime, so keep them explicit.
@@ -54,7 +55,10 @@ export function buildUpdateManifest({ version, notes, pubDate, platforms }) {
   }
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+// Compare URL forms so the entry point also matches on Windows and when the
+// checkout path contains characters that need percent-encoding.
+const invokedDirectly = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href
+if (invokedDirectly) {
   const [version, output, notesFile, specFile, pubDate] = process.argv.slice(2)
   if (!version || !output || !notesFile || !specFile) {
     console.error('usage: update-manifest.mjs <version> <output.json> <notes.md> <spec.json> [pubDate]')
