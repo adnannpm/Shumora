@@ -11,6 +11,7 @@ import { WindowControls } from './WindowControls'
 import { GitReviewButton } from './GitReview'
 import { Sidebar, type Page } from './Sidebar'
 import { TerminalSearch } from './TerminalSearch'
+import { AgentInbox, buildAgentInbox } from './AgentInbox'
 import { PageBoundary } from './PageBoundary'
 import { DataSkeleton } from './DataSkeleton'
 import { Settings } from './Settings'
@@ -67,6 +68,8 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
   const [spaceState, dispatchSpace] = useReducer(spacesReducer, initialSpaces)
   const activeSpace = spaceState.spaces.find(space => space.id === spaceState.active)
   const layout = activeSpace?.layout ?? initialLayout
+  const inbox = buildAgentInbox(spaceState.spaces, sessions, unread)
+  const inboxCount = inbox.waiting.length + inbox.error.length + inbox.done.length
   const spaceSessionCount = layout.groups.reduce((count, group) => count + group.ids.length, 0)
   const dispatch = (action: LayoutAction) => dispatchSpace({ type: 'layout', action })
   const [workspaceLoaded, setWorkspaceLoaded] = useState(false)
@@ -255,9 +258,15 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
         }
         return
       }
-      if (event.type === 'removed') generations.delete(event.id)
+      if (event.type === 'removed') {
+        generations.delete(event.id)
+        setUnread(ids => ids.filter(id => id !== event.id))
+      }
       else {
         if ((generations.get(event.session.id) ?? 0) > event.session.generation) return
+        if (generations.get(event.session.id) !== event.session.generation) {
+          setUnread(ids => ids.filter(id => id !== event.session.id))
+        }
         generations.set(event.session.id, event.session.generation)
         activities.set(event.session.id, event.session.activity)
       }
@@ -543,7 +552,7 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
   return <div className={`workspace flex h-dvh overflow-hidden${windowControls ? ' custom-window-chrome' : ''}${page === 'workspace' ? ' terminal-window' : ''}`}>
     {windowControls && <WindowControls controls={windowControls} />}
     {page === 'workspace' && activeSpace && launcher(layout.focused, true)}
-    <Sidebar routerInstalled={routerInstalled} page={page}
+    <Sidebar routerInstalled={routerInstalled} page={page} inboxCount={inboxCount}
       onPage={value => { if (value === 'settings') { openSettings(); return } setFindSkills(false); setPage(value) }}
       collapsed={sidebarCollapsed} onCollapsedChange={setSidebarCollapsed} search={<TerminalSearch sessions={sessions} onSelect={selectTerminal} />}
       agents={<SpaceSidebar spaces={spaceState.spaces} active={spaceState.active} sessions={sessions} collapsed={sidebarCollapsed}
@@ -643,6 +652,7 @@ export default function App({ tauriPreview = false }: { tauriPreview?: boolean }
         </div>}
       </footer>
     </main>
+    {page === 'inbox' && <AgentInbox entries={inbox} select={id => { setZoomAnchor(null); selectTerminal(id) }} />}
     <UpdateNotification onView={() => { setUpdatesRequest(value => value + 1); openSettings() }} />
     <Dialog.Root open={settingsOpen} onOpenChange={({ open }) => setSettingsOpen(open)} placement="center" lazyMount unmountOnExit
       finalFocusEl={() => settingsReturnFocus.current?.isConnected ? settingsReturnFocus.current : null}>

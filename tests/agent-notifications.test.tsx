@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import React from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { JSDOM } from 'jsdom'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { Session, SessionEvent, WorkspaceAPI } from '../src/shared/types'
 import App from '../src/renderer/src/App'
@@ -14,14 +15,13 @@ vi.mock('../src/renderer/src/TerminalPane', () => ({
 
 beforeEach(() => {
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
-  window.localStorage.clear()
+  vi.stubGlobal('localStorage', new JSDOM('', { url: 'https://shumora.test' }).window.localStorage)
 })
 
 afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
-  window.localStorage.clear()
 })
 
 async function setup() {

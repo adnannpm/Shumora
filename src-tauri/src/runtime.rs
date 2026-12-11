@@ -1,6 +1,7 @@
 //! Per-profile Linux PTY owner. The desktop passes a bound Unix listener to a
 //! headless copy of itself. Only this process owns Sessions (and their PTYs).
 use crate::{
+    saved_terminal_output::{OutputArchive, OutputSettings},
     sessions::{Agent, Event, Session, Sessions, Snapshot},
     themes,
     workspace_store::{self, LoadedProfile, SavedSession, Workspace},
@@ -30,12 +31,13 @@ use std::{
     },
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    sync::Mutex,
+    sync::{Arc, Mutex},
     thread,
     time::Duration,
 };
 
 const VERSION: u8 = 1;
+const SAVED_OUTPUT_CAPABILITY: &str = "shumora:saved-terminal-output-v1";
 const MAX_REQUEST: usize = 1024 * 1024;
 // A 512,000 UTF-16-unit snapshot can expand sixfold when JSON-escaped.
 const MAX_RESPONSE: usize = 4 * 1024 * 1024;
@@ -84,9 +86,18 @@ pub enum Request {
     Restart(String),
     Close(String),
     Quit,
+    OutputSettings,
+    ConfigureOutput(OutputSettings),
+    ClearSavedOutput,
+    PreviousOutput(String),
 }
 
-fn dispatch(sessions: &Sessions, profile: &Path, request: Request) -> Result<Value, String> {
+fn dispatch(
+    sessions: &Sessions,
+    profile: &Path,
+    archive: &Mutex<OutputArchive>,
+    request: Request,
+) -> Result<Value, String> {
     let save = || {
         let tabs = sessions
             .list()
@@ -120,6 +131,9 @@ fn dispatch(sessions: &Sessions, profile: &Path, request: Request) -> Result<Val
             Ok(Value::Null)
         }
         Request::List => serde_json::to_value(sessions.list()).map_err(message),
+        // Saved tab IDs cannot be empty. Probe with a request old owners already
+        // understand instead of sending a new enum variant to their socket.
+        Request::Cwd(id) if id.is_empty() => Ok(Value::String(SAVED_OUTPUT_CAPABILITY.into())),
         Request::Cwd(id) => serde_json::to_value(sessions.cwd(&id)?).map_err(message),
         Request::CreationFolder(id) => {
             serde_json::to_value(sessions.creation_folder(&id)?).map_err(message)
@@ -172,6 +186,9 @@ fn dispatch(sessions: &Sessions, profile: &Path, request: Request) -> Result<Val
         Request::Restart(id) => serde_json::to_value(sessions.restart(&id)?).map_err(message),
         Request::Close(id) => {
             let closed = sessions.close(&id)?;
+            let mut archive = archive.lock().unwrap();
+            archive.forget(&id);
+            let _ = archive.checkpoint(sessions.saved_output());
             save()?;
             Ok(Value::Bool(closed))
         }
@@ -179,7 +196,31 @@ fn dispatch(sessions: &Sessions, profile: &Path, request: Request) -> Result<Val
             for session in sessions.list() {
                 sessions.stop(&session.id)?;
             }
+            let _ = archive.lock().unwrap().checkpoint(sessions.saved_output());
             Ok(Value::Null)
+        }
+        Request::OutputSettings => {
+            serde_json::to_value(archive.lock().unwrap().settings()).map_err(message)
+        }
+        Request::ConfigureOutput(settings) => {
+            let mut archive = archive.lock().unwrap();
+            let result = archive.configure(settings);
+            let limit = archive.settings().bytes();
+            sessions.set_saved_output_limit(limit, limit == 0);
+            result?;
+            let _ = archive.checkpoint(sessions.saved_output());
+            Ok(Value::Null)
+        }
+        Request::ClearSavedOutput => {
+            let mut archive = archive.lock().unwrap();
+            sessions.set_saved_output_limit(archive.settings().bytes(), true);
+            archive.clear()?;
+            Ok(Value::Null)
+        }
+        Request::PreviousOutput(id) => {
+            // Do not expose stale records for a pane that is not in this runtime.
+            sessions.cwd(&id)?;
+            serde_json::to_value(archive.lock().unwrap().previous(&id)).map_err(message)
         }
     }
 }
@@ -241,9 +282,31 @@ pub fn serve(listener: UnixListener, profile: &Path, sessions: Sessions) -> io::
             "The terminal owner requires a Unix socket",
         ));
     }
+    let archive = Arc::new(Mutex::new(OutputArchive::open(profile)));
+    let sessions = Arc::new(sessions);
+    sessions.set_saved_output_limit(archive.lock().unwrap().settings().bytes(), false);
+    let weak_archive = Arc::downgrade(&archive);
+    let weak_sessions = Arc::downgrade(&sessions);
+    thread::spawn(move || {
+        loop {
+            thread::sleep(Duration::from_secs(5));
+            let (Some(archive), Some(sessions)) = (weak_archive.upgrade(), weak_sessions.upgrade())
+            else {
+                return;
+            };
+            let mut archive = archive.lock().unwrap();
+            if archive.settings().enabled {
+                let output = sessions.saved_output();
+                // A reconnect or unresolved workspace recovery must not erase stored output.
+                if !output.is_empty() {
+                    let _ = archive.checkpoint(output);
+                }
+            }
+        }
+    });
     for connection in listener.incoming() {
         let mut control = connection?;
-        if serve_window(&mut control, profile, &sessions).unwrap_or(false) {
+        if serve_window(&mut control, profile, &sessions, &archive).unwrap_or(false) {
             // A subsequent desktop must see the old listener closed before Quit returns.
             drop(listener);
             write_frame(&mut control, &Ok::<(), String>(()), MAX_RESPONSE)?;
@@ -253,7 +316,12 @@ pub fn serve(listener: UnixListener, profile: &Path, sessions: Sessions) -> io::
     Ok(())
 }
 
-fn serve_window(control: &mut UnixStream, profile: &Path, sessions: &Sessions) -> io::Result<bool> {
+fn serve_window(
+    control: &mut UnixStream,
+    profile: &Path,
+    sessions: &Sessions,
+    archive: &Mutex<OutputArchive>,
+) -> io::Result<bool> {
     control.set_read_timeout(Some(Duration::from_secs(5)))?;
     let mut output = receive_events_socket(control)?;
     control.set_read_timeout(None)?;
@@ -273,7 +341,7 @@ fn serve_window(control: &mut UnixStream, profile: &Path, sessions: &Sessions) -
     let mut quit = false;
     while let Ok(request) = read_frame::<Request>(control, MAX_REQUEST) {
         let quitting = matches!(request, Request::Quit);
-        let result = dispatch(sessions, profile, request);
+        let result = dispatch(sessions, profile, archive, request);
         quit = quitting && result.is_ok();
         if quit {
             break;
@@ -292,6 +360,7 @@ pub struct Runtime {
     control: Mutex<UnixStream>,
     _window_lock: File,
     profile: PathBuf,
+    saved_output_supported: bool,
 }
 
 impl Runtime {
@@ -397,16 +466,37 @@ impl Runtime {
                 on_event(event);
             }
         });
-        let runtime = Self {
+        let mut runtime = Self {
             control: Mutex::new(control),
             _window_lock: lock,
             profile: profile.to_owned(),
+            saved_output_supported: false,
         };
         runtime.call::<()>(Request::Open)?;
+        runtime.saved_output_supported = runtime
+            .call::<String>(Request::Cwd(String::new()))
+            .is_ok_and(|value| value == SAVED_OUTPUT_CAPABILITY);
         Ok(runtime)
     }
 
+    pub fn supports_saved_output(&self) -> bool {
+        self.saved_output_supported
+    }
+
     pub fn call<T: DeserializeOwned>(&self, request: Request) -> Result<T, String> {
+        if !self.saved_output_supported
+            && matches!(
+                request,
+                Request::OutputSettings
+                    | Request::ConfigureOutput(_)
+                    | Request::ClearSavedOutput
+                    | Request::PreviousOutput(_)
+            )
+        {
+            return Err(
+                "Quit and stop terminals, then reopen Shumora to enable saved output".into(),
+            );
+        }
         let mut stream = self.control.lock().map_err(message)?;
         let response: Result<T, String> = write_frame(&mut stream, &request, MAX_REQUEST)
             .and_then(|()| read_frame(&mut stream, MAX_RESPONSE))
@@ -425,6 +515,9 @@ impl Runtime {
         self.call(Request::List)
     }
     pub fn cwd(&self, id: &str) -> Result<PathBuf, String> {
+        if id.is_empty() {
+            return Err("Unknown session".into());
+        }
         self.call(Request::Cwd(id.into()))
     }
     pub fn snapshot(&self, id: String) -> Result<Snapshot, String> {
