@@ -49,8 +49,8 @@ class MockTerminal {
     this.buffer.active.viewportY = this.getScrollbackLength() - viewport
   }
 }
+vi.mock('../src/renderer/src/ghostty-instance', () => ({ createGhosttyInstance: ghostty.init }))
 vi.mock('ghostty-web', () => ({
-  Ghostty: { load: ghostty.init },
   Terminal: MockTerminal,
   FitAddon: class {
     private pane!: MockTerminal
@@ -329,4 +329,27 @@ it('does not offer Claude Code resume for another agent’s saved conversation',
   render(<Provider><TerminalPane session={session} visible focused={false} onFocus={() => {}} /></Provider>)
   expect(screen.queryByRole('button', { name: 'Resume Claude Code' })).toBeNull()
   expect(screen.getByRole('button', { name: 'Open regular shell' })).toBeTruthy()
+})
+
+it('shows previous output as read-only only in its pane, without writing it to the terminal', async () => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
+  const first: Session = { id: 'one', name: 'Pi 1', cwd: '/tmp', agent: 'pi', status: 'running', generation: 1 }
+  const second = { ...first, id: 'two', name: 'Pi 2' }
+  window.workspace = {
+    snapshot: async (id: string) => ({ session: id === first.id ? first : second, output: 'live', seq: 1 }),
+    previousTerminalOutput: async (id: string) => id === first.id ? 'previous from pane one' : null,
+    onEvent: () => () => {}
+  } as any
+  render(<Provider>
+    <TerminalPane session={first} visible focused onFocus={() => {}} />
+    <TerminalPane session={second} visible focused={false} onFocus={() => {}} />
+  </Provider>)
+  const button = await screen.findByRole('button', { name: 'Previous output' })
+  expect(button.closest('section')?.getAttribute('aria-label')).toBe('Pi 1 terminal')
+  fireEvent.click(button)
+  const field = await screen.findByRole('textbox', { name: 'Scrollback text' }) as HTMLTextAreaElement
+  expect(field.value).toBe('previous from pane one')
+  expect(field.readOnly).toBe(true)
+  expect(screen.getByText('Previous run · Read-only text, separate from the live terminal')).toBeTruthy()
+  await waitFor(() => expect(terminals.map(terminal => terminal.output)).toEqual([['live'], ['live']]))
 })

@@ -9,6 +9,8 @@ pub mod preferences;
 pub mod router;
 #[cfg(target_os = "linux")]
 pub mod runtime;
+#[cfg(target_os = "linux")]
+pub mod saved_terminal_output;
 pub mod sessions;
 pub mod terminal_appearance;
 mod terminal_history;

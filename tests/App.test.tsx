@@ -893,3 +893,62 @@ it('zooms one of three panes and restores its focus and split geometry', async (
   expect(api.stop).not.toHaveBeenCalled()
   expect(api.restart).not.toHaveBeenCalled()
 })
+
+it('groups live activity across Spaces and hidden split groups without restarting a session', async () => {
+  const saved = new Map<string, string>([
+    ['shumora.terminal-spaces', JSON.stringify({ active: 'default', spaces: [
+      { id: 'default', name: 'Default', layout: {
+        groups: [{ ids: ['1', '3'], active: '1' }, { ids: ['2'], active: '2' }],
+        focused: 0, orientation: 'right', tree: { orientation: 'right', ratio: 50, first: 0, second: 1 }
+      } },
+      { id: 'other', name: 'Other', layout: {
+        groups: [{ ids: ['4'], active: '4' }], focused: 0, orientation: 'right', tree: 0
+      } }
+    ] })]
+  ])
+  vi.stubGlobal('localStorage', { getItem: (key: string) => saved.get(key) ?? null, setItem: (key: string, value: string) => saved.set(key, value) })
+  const api = setup(4)
+  await screen.findByRole('tab', { name: 'Pi 1' })
+  const pane = screen.getByTestId('2')
+  fireEvent.click(screen.getByRole('button', { name: 'Zoom active pane' }))
+  expect(pane.getAttribute('data-visible')).toBe('false')
+  const listener = vi.mocked(api.onEvent).mock.calls[0][0]
+  act(() => {
+    listener({ type: 'activity', id: '2', generation: 1, activity: 'waiting' })
+    listener({ type: 'activity', id: '4', generation: 1, activity: 'error' })
+    listener({ type: 'activity', id: '3', generation: 1, activity: 'done' })
+    listener({ type: 'activity', id: '1', generation: 0, activity: 'waiting' })
+  })
+  const inbox = screen.getByRole('button', { name: 'Agent Inbox' })
+  expect(inbox.getAttribute('aria-description')).toBe('Sessions needing attention: 3')
+  fireEvent.click(inbox)
+  const page = screen.getByRole('main', { name: 'Agent Inbox' })
+  expect(within(page).getAllByRole('region').map(section => section.querySelector('h2')?.textContent))
+    .toEqual(['Waiting for input', 'Agent error', 'Recently completed'])
+  expect(within(page).queryByRole('button', { name: /Pi 1/ })).toBeNull()
+  expect(within(page).getByRole('button', { name: /Pi 4.*Other/ })).toBeTruthy()
+  fireEvent.click(within(page).getByRole('button', { name: /Pi 2.*Session group 2/ }))
+  expect(screen.getByTestId('2')).toBe(pane)
+  expect(pane.getAttribute('data-visible')).toBe('true')
+  expect(pane.getAttribute('data-focused')).toBe('true')
+
+  fireEvent.click(inbox)
+  fireEvent.click(screen.getByRole('button', { name: /Pi 4.*Other/ }))
+  expect(screen.getByRole('tab', { name: 'Pi 4' }).getAttribute('aria-selected')).toBe('true')
+  fireEvent.click(inbox)
+  fireEvent.click(screen.getByRole('button', { name: /Pi 3.*Default/ }))
+  expect(screen.getByRole('tab', { name: 'Pi 3' }).getAttribute('aria-selected')).toBe('true')
+  fireEvent.click(inbox)
+  expect(screen.queryByRole('region', { name: 'Recently completed' })).toBeNull()
+
+  act(() => {
+    listener({ type: 'activity', id: '2', generation: 1, activity: 'working' })
+    listener({ type: 'removed', id: '4' })
+  })
+  expect(screen.getByRole('heading', { name: 'No agents need attention' })).toBeTruthy()
+  expect(api.create).not.toHaveBeenCalled()
+  expect(api.close).not.toHaveBeenCalled()
+  expect(api.stop).not.toHaveBeenCalled()
+  expect(api.restart).not.toHaveBeenCalled()
+  expect(api.input).not.toHaveBeenCalled()
+})
