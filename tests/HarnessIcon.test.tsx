@@ -7,9 +7,9 @@ import type { LaunchHarness } from '../src/shared/terminal-agent'
 
 afterEach(cleanup)
 
-const harnesses: LaunchHarness[] = ['pi', 'opencode', 'claude', 'codex', 'gemini', 'aider']
+const harnesses: Exclude<LaunchHarness, 'antigravity'>[] = ['pi', 'opencode', 'claude', 'codex', 'aider']
 
-it('renders monochrome brand SVG logos for all supported AI coding harnesses', () => {
+it('renders monochrome brand SVG logos for the supported branded AI coding harnesses', () => {
   for (const agent of harnesses) {
     const { container, unmount } = render(<HarnessIcon agent={agent} />)
     const svg = container.querySelector(`svg.harness-icon[data-harness="${agent}"]`)
@@ -20,6 +20,13 @@ it('renders monochrome brand SVG logos for all supported AI coding harnesses', (
     expect(svg?.querySelectorAll('path').length).toBeGreaterThan(0)
     unmount()
   }
+})
+
+it('renders an accessible-name-neutral Antigravity launcher icon', () => {
+  const { container } = render(<HarnessIcon agent="antigravity" />)
+  const icon = container.querySelector('svg.harness-icon[data-harness="antigravity"]')
+  expect(icon?.getAttribute('aria-hidden')).toBe('true')
+  expect(icon?.getAttribute('stroke')).toBe('currentColor')
 })
 
 it('renders the terminal Nerd Font glyph for shell sessions', () => {

@@ -289,6 +289,19 @@ it('starts with empty Agents and launches a detected harness only after selectin
   await waitFor(() => expect(api.create).toHaveBeenCalledWith('/tmp', 'codex'))
 })
 
+it('offers the detected Antigravity launcher and launches it in the selected directory', async () => {
+  const api = setup()
+  await screen.findByRole('tab', { name: 'Pi 1' })
+  vi.mocked(api.creationFolder).mockResolvedValue('/workspace/selected group')
+  vi.mocked(window.terminalAgent!.status).mockResolvedValue({ active: 'pi', canChange: true, installed: { pi: false, opencode: false }, launchers: ['antigravity'] })
+  fireEvent.click(screen.getByRole('button', { name: 'New session options in group 1' }))
+  const antigravity = await screen.findByRole('menuitem', { name: 'Antigravity' })
+  expect(antigravity.querySelector('[data-harness="antigravity"]')?.getAttribute('aria-hidden')).toBe('true')
+  expect(screen.queryByRole('menuitem', { name: 'Gemini CLI' })).toBeNull()
+  await selectMenuItem(antigravity)
+  await waitFor(() => expect(api.create).toHaveBeenCalledExactlyOnceWith('/workspace/selected group', 'antigravity'))
+})
+
 it('hides Search on manual collapse, then finds a terminal by title or folder after expanding', async () => {
   const api = setup()
   const first = await screen.findByRole('tab', { name: 'Pi 1' })
