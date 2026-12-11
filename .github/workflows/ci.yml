@@ -54,8 +54,8 @@ jobs:
       - name: Bundle the signed AppImage updater artifact
         run: |
           set -euo pipefail
-          npx tauri signer generate -w "$RUNNER_TEMP/ci-updater.key" --ci --password ""
-          TAURI_SIGNING_PRIVATE_KEY="$(cat "$RUNNER_TEMP/ci-updater.key")" TAURI_SIGNING_PRIVATE_KEY_PASSWORD="" \
+          npx tauri signer generate -w "$RUNNER_TEMP/ci-updater.key" --ci --password "ci-updater-test"
+          TAURI_SIGNING_PRIVATE_KEY="$(cat "$RUNNER_TEMP/ci-updater.key")" TAURI_SIGNING_PRIVATE_KEY_PASSWORD="ci-updater-test" \
             npx tauri build --features desktop --bundles appimage --config '{"bundle":{"createUpdaterArtifacts":true}}'
           appimage="$(ls src-tauri/target/release/bundle/appimage/*.AppImage)"
           test -s "$appimage"
@@ -147,10 +147,10 @@ jobs:
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
-          npx tauri signer generate -w "$env:RUNNER_TEMP/ci-updater.key" --ci --password ""
+          npx tauri signer generate -w "$env:RUNNER_TEMP/ci-updater.key" --ci --password "ci-updater-test"
           if ($LASTEXITCODE -ne 0) { throw 'signing key generation failed' }
           $env:TAURI_SIGNING_PRIVATE_KEY = Get-Content "$env:RUNNER_TEMP/ci-updater.key" -Raw
-          $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = ''
+          $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = 'ci-updater-test'
           npx tauri build --features desktop --bundles nsis --config '{"bundle":{"createUpdaterArtifacts":true}}'
           if ($LASTEXITCODE -ne 0) { throw 'nsis bundling failed' }
           $setup = Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe
