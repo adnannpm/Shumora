@@ -24,14 +24,16 @@ export function createTauriLauncherProfiles(call: typeof invoke): LauncherProfil
   }
 }
 
-export function createTauriWorkspace(call: typeof invoke) {
+export function createTauriWorkspace(call: typeof invoke, supportsSavedOutput = true) {
   const listeners = new Set<(event: SessionEvent) => void>()
   const workspace: WorkspaceAPI = {
     list: () => call('session_list'),
-    terminalOutputSettings: () => call('terminal_output_settings'),
-    configureTerminalOutput: settings => call('configure_terminal_output', { settings }),
-    clearSavedTerminalOutput: () => call('clear_saved_terminal_output'),
-    previousTerminalOutput: id => call('previous_terminal_output', { id }),
+    ...(supportsSavedOutput ? {
+      terminalOutputSettings: () => call('terminal_output_settings'),
+      configureTerminalOutput: settings => call('configure_terminal_output', { settings }),
+      clearSavedTerminalOutput: () => call('clear_saved_terminal_output'),
+      previousTerminalOutput: id => call('previous_terminal_output', { id }),
+    } : {}),
     openWorkspace: (legacyInvalid, choice) => call('workspace_open', { legacyInvalid, choice }),
     saveWorkspaceLayout: layout => call('workspace_save_layout', { layout }),
     exportWorkspacePreferences: json => call('export_workspace_preferences', { json }),
@@ -79,7 +81,8 @@ export async function installTauriHost() {
   const dark = window.matchMedia('(prefers-color-scheme: dark)').matches
   await invoke<LocalTerminalAppearance>('local_terminal_appearance', { dark })
     .then(applyLocalTerminalAppearance).catch(() => { /* Keep the default appearance. */ })
-  const { workspace, dispatch } = createTauriWorkspace(invoke)
+  const supportsSavedOutput = await invoke<boolean>('supports_saved_terminal_output')
+  const { workspace, dispatch } = createTauriWorkspace(invoke, supportsSavedOutput)
   const channel = new Channel<SessionEvent>(dispatch)
   await invoke('session_subscribe', { channel })
   const prompts = new Set<(request: GitAskPassRequest) => void>()
