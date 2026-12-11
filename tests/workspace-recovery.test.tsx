@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import App from '../src/renderer/src/App'
 import { Provider } from '../src/renderer/src/Provider'
 import { ReleaseNotesProvider } from '../src/renderer/src/ReleaseNotes'
@@ -20,7 +20,13 @@ beforeEach(() => {
     clear: () => { store.clear() }
   })
 })
-afterEach(() => { cleanup(); vi.unstubAllGlobals() })
+// Chakra restores focus on a timer after a dialog closes. Let that timer run
+// while jsdom still exists, otherwise it throws once the environment is torn down.
+afterEach(async () => {
+  cleanup()
+  await act(async () => { await new Promise<void>(resolve => setTimeout(resolve, 0)) })
+  vi.unstubAllGlobals()
+})
 
 const session = { id: 'saved-tab', name: 'Saved tab', cwd: '/tmp', agent: 'shell', status: 'exited', generation: 1 }
 const layout = {
