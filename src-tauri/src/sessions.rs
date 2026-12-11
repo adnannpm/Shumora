@@ -28,7 +28,7 @@ pub enum Agent {
     OpenCode,
     Claude,
     Codex,
-    Gemini,
+    Antigravity,
     Aider,
     Custom,
 }
@@ -38,7 +38,7 @@ impl Agent {
         Self::OpenCode,
         Self::Claude,
         Self::Codex,
-        Self::Gemini,
+        Self::Antigravity,
         Self::Aider,
     ];
     pub fn executable(self) -> &'static str {
@@ -48,7 +48,7 @@ impl Agent {
             Self::OpenCode => "opencode",
             Self::Claude => "claude",
             Self::Codex => "codex",
-            Self::Gemini => "gemini",
+            Self::Antigravity => "agy",
             Self::Aider => "aider",
             Self::Custom => "custom",
         }
@@ -60,7 +60,7 @@ impl Agent {
             Self::OpenCode => "OpenCode",
             Self::Claude => "Claude Code",
             Self::Codex => "Codex",
-            Self::Gemini => "Gemini CLI",
+            Self::Antigravity => "Antigravity",
             Self::Aider => "Aider",
             Self::Custom => "Custom",
         }

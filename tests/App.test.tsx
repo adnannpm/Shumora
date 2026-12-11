@@ -108,12 +108,16 @@ it('saves, reapplies and deletes named layouts from the terminal toolbar', async
   await screen.findByRole('tab', { name: 'Pi 1' })
 
   async function openPresets() {
-    fireEvent.click(screen.getByRole('button', { name: 'Layout presets' }))
-    return within(await screen.findByRole('dialog', { name: 'Layout presets' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Layout presets' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Layout presets' })
+    await flushAnimationFrames()
+    return within(dialog)
   }
   function savePreset(dialog: ReturnType<typeof within>, name: string) {
     fireEvent.change(dialog.getByRole('textbox', { name: 'Preset name' }), { target: { value: name } })
-    fireEvent.click(dialog.getByRole('button', { name: 'Save current layout' }))
+    const save = dialog.getByRole('button', { name: 'Save current layout' }) as HTMLButtonElement
+    expect(save.disabled).toBe(false)
+    fireEvent.submit(save.form!)
   }
 
   let dialog = await openPresets()
@@ -289,6 +293,19 @@ it('starts with empty Agents and launches a detected harness only after selectin
   await waitFor(() => expect(api.create).toHaveBeenCalledWith('/tmp', 'codex'))
 })
 
+it('offers the detected Antigravity launcher and launches it in the selected directory', async () => {
+  const api = setup()
+  await screen.findByRole('tab', { name: 'Pi 1' })
+  vi.mocked(api.creationFolder).mockResolvedValue('/workspace/selected group')
+  vi.mocked(window.terminalAgent!.status).mockResolvedValue({ active: 'pi', canChange: true, installed: { pi: false, opencode: false }, launchers: ['antigravity'] })
+  fireEvent.click(screen.getByRole('button', { name: 'New session options in group 1' }))
+  const antigravity = await screen.findByRole('menuitem', { name: 'Antigravity' })
+  expect(antigravity.querySelector('[data-harness="antigravity"]')?.getAttribute('aria-hidden')).toBe('true')
+  expect(screen.queryByRole('menuitem', { name: 'Gemini CLI' })).toBeNull()
+  await selectMenuItem(antigravity)
+  await waitFor(() => expect(api.create).toHaveBeenCalledExactlyOnceWith('/workspace/selected group', 'antigravity'))
+})
+
 it('hides Search on manual collapse, then finds a terminal by title or folder after expanding', async () => {
   const api = setup()
   const first = await screen.findByRole('tab', { name: 'Pi 1' })
@@ -302,15 +319,15 @@ it('hides Search on manual collapse, then finds a terminal by title or folder af
   fireEvent.click(screen.getByRole('button', { name: 'Expand sidebar' }))
   expect(screen.getByRole('button', { name: 'All' })).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: 'Search terminals' }))
-  await screen.findByRole('dialog', { name: 'Search terminals' })
-  const search = screen.getByRole('searchbox', { name: 'Tab title or folder' })
+  const results = within(await screen.findByRole('dialog', { name: 'Search terminals' }))
+  const search = results.getByRole('searchbox', { name: 'Tab title or folder' })
   fireEvent.change(search, { target: { value: 'not a terminal' } })
   expect(screen.getByText('No matching terminals.')).toBeTruthy()
   fireEvent.change(search, { target: { value: 'PI 1' } })
-  expect(screen.getByRole('button', { name: /Pi 1/ })).toBeTruthy()
-  expect(screen.queryByRole('button', { name: /Pi 2/ })).toBeNull()
+  expect(results.getByRole('button', { name: /Pi 1/ })).toBeTruthy()
+  expect(results.queryByRole('button', { name: /Pi 2/ })).toBeNull()
   fireEvent.change(search, { target: { value: '/PROJECT' } })
-  expect(screen.getByRole('button', { name: /Pi 2.*project/ })).toBeTruthy()
+  expect(results.getByRole('button', { name: /Pi 2.*project/ })).toBeTruthy()
   fireEvent.keyDown(search, { key: 'Enter' })
   await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Search terminals' })).toBeNull())
   expect(screen.getByTestId('2').getAttribute('data-focused')).toBe('true')
@@ -502,7 +519,7 @@ it('switches directly between group launchers without a late dismissal closing t
 
   await waitFor(() => expect(second.getAttribute('aria-expanded')).toBe('true'))
   await waitFor(() => expect(first.getAttribute('aria-expanded')).toBe('false'))
-  expect(screen.getByRole('menu')).toBeTruthy()
+  await waitFor(() => expect(screen.getAllByRole('menu')).toHaveLength(1))
 })
 it('refreshes installation status on opening and supports keyboard dismissal with focus return', async () => {
   setup()
