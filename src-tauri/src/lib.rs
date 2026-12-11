@@ -11,7 +11,10 @@ pub mod router;
 pub mod runtime;
 #[cfg(any(not(target_os = "linux"), test))]
 pub mod runtime_local;
+#[cfg(any(not(target_os = "linux"), test))]
 mod runtime_dispatch;
+#[cfg(target_os = "linux")]
+pub mod saved_terminal_output;
 pub mod sessions;
 pub mod terminal_appearance;
 mod terminal_history;

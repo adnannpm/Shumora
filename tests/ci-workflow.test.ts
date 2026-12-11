@@ -6,6 +6,10 @@ const workflow = (name: string) => parse(readFileSync(new URL(`../.github/workfl
 it('validates the same Tauri Linux target that the release workflow builds', () => {
   const ci = workflow('ci')
   const release = workflow('release')
+  expect(ci.jobs.platform.strategy.matrix.include).toEqual([
+    { os: 'ubuntu-24.04', platform: 'linux', arch: 'x64' },
+    { os: 'ubuntu-24.04-arm', platform: 'linux', arch: 'arm64' }
+  ])
   expect(ci.jobs.platform.strategy.matrix.include).toEqual(release.jobs.build.strategy.matrix.include)
   expect(ci.jobs.platform.strategy['fail-fast']).toBe(false)
   const commands = ci.jobs.platform.steps.map((step: { run?: string }) => step.run || '').join('\n')
@@ -16,6 +20,10 @@ it('validates the same Tauri Linux target that the release workflow builds', () 
   const releaseCommands = release.jobs.build.steps.map((step: { run?: string }) => step.run || '').join('\n')
   expect(releaseCommands).toContain('npm run dist')
   expect(releaseCommands).toContain('src-tauri/target/release/shumora-tauri')
+  for (const steps of [commands, releaseCommands]) {
+    expect(steps).toContain('uname -m')
+    expect(steps).toContain('pkg-config --modversion gtk+-3.0 webkit2gtk-4.1')
+  }
   expect(commands + releaseCommands).not.toMatch(/electron-builder|electron-vite/)
   expect(ci.jobs.platform.steps.some((step: { 'continue-on-error'?: boolean }) => step['continue-on-error'])).toBe(false)
 })
@@ -39,4 +47,20 @@ it('qualifies the Windows x64 preview before uploading the package', () => {
   expect(steps).toContain('npm run dist')
   expect(steps).toContain('windows-window-smoke.ps1 -Binary packaged-desktop/shumora-tauri.exe')
   expect(job.steps.at(-1).with.name).toBe('Shumora-preview-windows-x64')
+})
+
+it('smoke-tests each architecture archive and does not publish a partial release', () => {
+  const release = workflow('release')
+  const build = release.jobs.build.steps
+  const archive = build.find((step: { name?: string }) => step.name === 'Archive the approved Linux build')
+  const smoke = build.find((step: { name?: string }) => step.name === 'Smoke-test the extracted release archive')
+  expect(archive.run).toContain('Shumora-$VERSION-$PLATFORM-$ARCH.tar.gz')
+  expect(smoke.env.ARCH).toBe('${{ matrix.arch }}')
+  expect(smoke.run).toContain('scripts/linux-window-reconnect.py "$extracted/shumora"')
+  expect(build.indexOf(smoke)).toBeLessThan(build.findIndex((step: { uses?: string }) => step.uses?.startsWith('actions/upload-artifact@')))
+  expect(release.jobs.publish.needs).toContain('build')
+  const publish = release.jobs.publish.steps.at(-1).run
+  expect(publish).toContain('for arch in x64 arm64')
+  expect(publish).toContain('test -s "$asset"')
+  expect(publish).toContain('gh release create "v$VERSION" "${assets[@]}"')
 })

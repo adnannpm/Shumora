@@ -30,6 +30,8 @@ use shumora_tauri::{
 #[cfg(not(target_os = "linux"))]
 use shumora_tauri::runtime_local::{Request, Runtime};
 #[cfg(target_os = "linux")]
+use shumora_tauri::saved_terminal_output::OutputSettings;
+#[cfg(target_os = "linux")]
 use std::{os::fd::AsFd, os::unix::net::UnixListener};
 #[cfg(all(unix, not(target_os = "linux")))]
 use std::os::unix::fs::PermissionsExt;
@@ -879,6 +881,40 @@ fn session_launch_profile(
     Ok(session)
 }
 #[tauri::command]
+fn supports_saved_terminal_output() -> bool {
+    cfg!(target_os = "linux")
+}
+#[cfg(target_os = "linux")]
+#[tauri::command]
+fn terminal_output_settings(state: State<'_, Desktop>) -> Result<OutputSettings, String> {
+    state.runtime()?.call(Request::OutputSettings)
+}
+#[cfg(target_os = "linux")]
+#[tauri::command]
+fn configure_terminal_output(
+    state: State<'_, Desktop>,
+    settings: OutputSettings,
+) -> Result<(), String> {
+    state.runtime()?.call(Request::ConfigureOutput(settings))
+}
+#[cfg(target_os = "linux")]
+#[tauri::command]
+fn clear_saved_terminal_output(state: State<'_, Desktop>) -> Result<(), String> {
+    state.runtime()?.call(Request::ClearSavedOutput)
+}
+#[cfg(target_os = "linux")]
+#[tauri::command]
+fn previous_terminal_output(
+    state: State<'_, Desktop>,
+    id: String,
+) -> Result<Option<String>, String> {
+    let runtime = state.runtime()?;
+    if !runtime.supports_saved_output() {
+        return Ok(None);
+    }
+    runtime.call(Request::PreviousOutput(id))
+}
+#[tauri::command]
 fn session_snapshot(state: State<'_, Desktop>, id: String) -> Result<Snapshot, String> {
     state.runtime()?.snapshot(id)
 }
@@ -1234,6 +1270,15 @@ fn main() {
             session_create,
             session_launch_profile,
             session_snapshot,
+            supports_saved_terminal_output,
+            #[cfg(target_os = "linux")]
+            terminal_output_settings,
+            #[cfg(target_os = "linux")]
+            configure_terminal_output,
+            #[cfg(target_os = "linux")]
+            clear_saved_terminal_output,
+            #[cfg(target_os = "linux")]
+            previous_terminal_output,
             session_input,
             session_resize,
             session_stop,

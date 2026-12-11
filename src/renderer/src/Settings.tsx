@@ -1,4 +1,5 @@
 import { ToolCacheSettings } from './ToolCacheSettings'
+import { SavedTerminalOutputSettings } from './SavedTerminalOutputSettings'
 import { TerminalAppearanceSettings } from './TerminalAppearanceSettings'
 import { AppCheckbox } from './AppCheckbox'
 import { AppSelect } from './AppSelect'
@@ -123,6 +124,7 @@ export function Settings({ updatesRequest = 0, tauriPreview = false, embedded = 
           <h2>{t('Workspace')}</h2><p>{t('Terminal behavior and tools for troubleshooting Pi.')}</p>
           <section className="settings-section"><h3>{t('Terminal')}</h3><dl className="settings-details"><div><dt>{t('Runtime')}</dt><dd>{t('System shell')}</dd></div><div><dt>{t('Session behavior')}</dt><dd>{t('Hidden sessions keep running')}</dd></div></dl><TerminalAppearanceSettings /></section>
           {workspaceShortcuts && <WorkspaceShortcutSettings {...workspaceShortcuts} />}
+          {window.workspace?.terminalOutputSettings && <SavedTerminalOutputSettings />}
           {!tauriPreview && <section className="settings-section"><div className="settings-row"><div><h3>{t('Agent notifications')}</h3><p>{t('Notify when an agent finishes or fails while Shumora is in the background.')}</p></div><AppCheckbox aria-label={t('Agent notifications')} checked={notifications} onCheckedChange={checked => void changeNotifications(checked)} /></div>{notificationError && <p role="alert">{t('Could not save notification preference.')}</p>}</section>}
           {tauriPreview && <section className="settings-section">
             <h3>Import Electron tabs</h3>
