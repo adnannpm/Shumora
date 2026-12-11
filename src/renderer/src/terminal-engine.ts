@@ -1,5 +1,5 @@
-import { FitAddon, Ghostty, Terminal } from 'ghostty-web'
-import wasmUrl from 'ghostty-web/ghostty-vt.wasm?url'
+import { FitAddon, Terminal } from 'ghostty-web'
+import { createGhosttyInstance } from './ghostty-instance'
 import { getTerminalAppearance } from './theme'
 
 export type PaneTerminal = Terminal
@@ -47,19 +47,10 @@ function captureScrollback(term: PaneTerminal, truncated: boolean): ScrollbackSn
   return { text: rows.reverse().join('\n'), truncated, alternate }
 }
 
-let ghostty: Promise<Ghostty> | undefined
-function loadGhostty() {
-  // Resolve the bundled asset against the page, including in the file:// build.
-  return ghostty ??= Ghostty.load(new URL(wasmUrl, window.location.href).href).catch(error => {
-    ghostty = undefined
-    throw error
-  })
-}
-
 export async function createTerminalEngine(host: HTMLDivElement, cancelled: () => boolean) {
   const appearance = getTerminalAppearance()
   const [instance] = await Promise.all([
-    loadGhostty(),
+    createGhosttyInstance(),
     document.fonts?.load(`${appearance.fontSize}px ${appearance.fontFamily}`).catch(() => { /* Use monospace fallback. */ })
   ])
   if (cancelled()) return

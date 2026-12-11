@@ -28,6 +28,10 @@ export function createTauriWorkspace(call: typeof invoke) {
   const listeners = new Set<(event: SessionEvent) => void>()
   const workspace: WorkspaceAPI = {
     list: () => call('session_list'),
+    terminalOutputSettings: () => call('terminal_output_settings'),
+    configureTerminalOutput: settings => call('configure_terminal_output', { settings }),
+    clearSavedTerminalOutput: () => call('clear_saved_terminal_output'),
+    previousTerminalOutput: id => call('previous_terminal_output', { id }),
     openWorkspace: (legacyInvalid, choice) => call('workspace_open', { legacyInvalid, choice }),
     saveWorkspaceLayout: layout => call('workspace_save_layout', { layout }),
     exportWorkspacePreferences: json => call('export_workspace_preferences', { json }),

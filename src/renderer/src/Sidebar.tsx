@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useLanguage } from './Language'
 import { Button } from '@chakra-ui/react'
-import { Library, Network, PanelLeftClose, Settings2, SquareTerminal } from 'lucide-react'
+import { Inbox, Library, Network, PanelLeftClose, Settings2, SquareTerminal } from 'lucide-react'
 import shumoraLogo from './assets/shumora-logo.png'
 
-export type Page = 'workspace' | '9router' | 'library' | 'settings'
+export type Page = 'workspace' | 'inbox' | '9router' | 'library' | 'settings'
 const collapsedWidth = 60, collapseThreshold = 140
 const defaultWidth = 232, minWidth = 160, maxWidth = 320
 const widthKey = 'shumora.sidebar-width'
@@ -18,12 +18,12 @@ function loadSidebarWidth() {
   } catch { /* Storage may be unavailable. */ }
   return defaultWidth
 }
-const navIcons = { terminal: SquareTerminal, router: Network, library: Library, settings: Settings2, collapse: PanelLeftClose }
+const navIcons = { terminal: SquareTerminal, router: Network, library: Library, settings: Settings2, collapse: PanelLeftClose, inbox: Inbox }
 function NavIcon({ type }: { type: keyof typeof navIcons }) {
   const Icon = navIcons[type]
   return <Icon size={18} strokeWidth={1.6} aria-hidden="true" />
 }
-export function Sidebar({ page, onPage, collapsed, onCollapsedChange, routerInstalled, search, agents }: { page: Page; onPage: (page: Page) => void; collapsed: boolean; onCollapsedChange: (collapsed: boolean) => void; routerInstalled: boolean; search?: ReactNode; agents?: ReactNode }) {
+export function Sidebar({ page, onPage, collapsed, onCollapsedChange, routerInstalled, search, agents, inboxCount = 0 }: { page: Page; onPage: (page: Page) => void; collapsed: boolean; onCollapsedChange: (collapsed: boolean) => void; routerInstalled: boolean; search?: ReactNode; agents?: ReactNode; inboxCount?: number }) {
   const { t } = useLanguage()
   const [width, setWidth] = useState(loadSidebarWidth)
   const [resizing, setResizing] = useState(false)
@@ -47,6 +47,13 @@ export function Sidebar({ page, onPage, collapsed, onCollapsedChange, routerInst
           {collapsed ? <NavIcon type="terminal" /> : t('All')}
         </Button>
       </div>}
+      <div className="sidebar-inbox">
+        <Button size="xs" variant="ghost" aria-label={t('Agent Inbox')} title={collapsed ? t('Agent Inbox') : undefined}
+          aria-current={page === 'inbox' ? 'page' : undefined} aria-description={t('Sessions needing attention: {number}', { number: inboxCount })} onClick={() => onPage('inbox')}>
+          <NavIcon type="inbox" /><span className="sidebar-label" aria-hidden="true">{t('Agent Inbox')}</span>
+          {inboxCount > 0 && <span className="sidebar-inbox-count" aria-hidden="true">{Math.min(99, inboxCount)}{inboxCount > 99 && '+'}</span>}
+        </Button>
+      </div>
       {agents}
       <footer className="sidebar-bottom">
         {routerInstalled && <Button variant="ghost" aria-label={t("9router")} title={collapsed ? t("9router") : undefined} aria-current={page === '9router' ? "page" : undefined} onClick={() => onPage('9router')}><NavIcon type="router" /><span className="sidebar-label" aria-hidden={collapsed}>{t("9router")}</span></Button>}
