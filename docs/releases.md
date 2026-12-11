@@ -4,9 +4,9 @@ Shumora publishes native desktop builds for five targets:
 
 | Platform | Release asset | Runtime requirement |
 | --- | --- | --- |
-| Linux x64 | `Shumora-<version>-linux-x64.tar.gz` | GTK 3 and WebKitGTK 4.1 |
-| Linux ARM64 | `Shumora-<version>-linux-arm64.tar.gz` | GTK 3 and WebKitGTK 4.1 |
-| Windows x64 | `Shumora-<version>-windows-x64.zip` | Microsoft Edge WebView2 Runtime |
+| Linux x64 | `Shumora-<version>-linux-x64.tar.gz`, `Shumora_<version>_amd64.AppImage` | GTK 3 and WebKitGTK 4.1 |
+| Linux ARM64 | `Shumora-<version>-linux-arm64.tar.gz`, `Shumora_<version>_aarch64.AppImage` | GTK 3 and WebKitGTK 4.1 |
+| Windows x64 | `Shumora-<version>-windows-x64.zip`, `Shumora_<version>_x64-setup.exe` | Microsoft Edge WebView2 Runtime |
 | macOS Apple silicon | `Shumora-<version>-macos-arm64.zip` | macOS 13 or newer |
 | macOS Intel | `Shumora-<version>-macos-x64.zip` | macOS 13 or newer |
 
@@ -51,4 +51,24 @@ The build matrix produces all five assets:
 
 The publishing job verifies every expected archive and its contents before creating a draft with the exact changelog, then publishes it. A missing or malformed asset fails the release instead of publishing a partial set. Review and clean up any failed draft or tag explicitly before retrying.
 
-`npm run dist` builds the local optimized binary at `src-tauri/target/release/shumora-tauri`; it does not publish. Releases are unsigned apart from the macOS ad-hoc signature, do not install system dependencies, and do not auto-update.
+`npm run dist` builds the local optimized binary at `src-tauri/target/release/shumora-tauri`; it does not publish. Releases are unsigned apart from the macOS ad-hoc signature, do not install system dependencies, and only the platforms listed below install updates from inside the app.
+
+## In-app updates
+
+`tauri-plugin-updater` checks `https://github.com/adnannpm/Shumora/releases/latest/download/latest.json` on startup and from **Settings → Updates**, then verifies every download with the minisign public key in `src-tauri/tauri.conf.json`. Installation stops all managed terminals before the app restarts.
+
+| Platform | Update package | Notes |
+| --- | --- | --- |
+| Linux AppImage | `Shumora_<version>_<arch>.AppImage` | Only AppImage installations can self-update; a `tar.gz` install must be replaced manually. |
+| Windows x64 | `Shumora_<version>_x64-setup.exe` | The NSIS installer replaces the per-user installation. |
+| macOS | — | Automatic installation needs a Developer ID signature and notarization, so the app reports manual installation instead. |
+
+The publishing job writes `latest.json` from the `.sig` files next to each update artifact, so a release cannot ship an unsigned or mismatched package. Two repository secrets are required before the first release build:
+
+```bash
+npx tauri signer generate -w ~/.shumora/updater-signing.key
+gh secret set TAURI_SIGNING_PRIVATE_KEY < ~/.shumora/updater-signing.key
+gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD --body ''
+```
+
+The public key in `src-tauri/tauri.conf.json` must match that private key. Rotating the key means shipping a release with the new public key; older installations keep trusting the old one. Keep the private key out of the repository: only the CI secrets should hold it.
