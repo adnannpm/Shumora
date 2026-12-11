@@ -22,6 +22,14 @@ fn wait_for_output(runtime: &Runtime, session: &Session, marker: &str) -> String
     );
 }
 
+fn finish_console_startup(runtime: &Runtime, session: &Session) {
+    // portable-pty asks the terminal to return its cursor before starting ConPTY.
+    wait_for_output(runtime, session, "\x1b[6n");
+    runtime
+        .call::<()>(Request::Input(session.id.clone(), "\x1b[1;1R".into()))
+        .unwrap();
+}
+
 #[test]
 fn runs_windows_shell_and_literal_powershell_profile_in_a_folder_with_spaces() {
     let path = std::env::temp_dir().join(format!("Shumora workspace {}", uuid::Uuid::new_v4()));
@@ -43,9 +51,7 @@ fn runs_windows_shell_and_literal_powershell_profile_in_a_folder_with_spaces() {
         .call(Request::Create(path.clone(), Agent::Shell))
         .unwrap();
     assert_eq!(standard.status, Status::Running);
-    runtime
-        .call::<()>(Request::Resize(standard.id.clone(), 102, 34))
-        .unwrap();
+    finish_console_startup(&runtime, &standard);
     runtime
         .call::<()>(Request::Input(
             standard.id.clone(),
@@ -53,6 +59,9 @@ fn runs_windows_shell_and_literal_powershell_profile_in_a_folder_with_spaces() {
         ))
         .unwrap();
     wait_for_output(&runtime, &standard, "SHUMORA_CMD_OK");
+    runtime
+        .call::<()>(Request::Resize(standard.id.clone(), 102, 34))
+        .unwrap();
     assert_eq!(
         runtime.cwd(&standard.id).unwrap(),
         path.canonicalize().unwrap()
@@ -75,6 +84,7 @@ fn runs_windows_shell_and_literal_powershell_profile_in_a_folder_with_spaces() {
             ],
         ))
         .unwrap();
+    finish_console_startup(&runtime, &custom);
     wait_for_output(&runtime, &custom, "SHUMORA_POWERSHELL_OK");
     wait_for_output(
         &runtime,
