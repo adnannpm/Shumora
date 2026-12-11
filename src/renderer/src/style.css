@@ -1108,3 +1108,28 @@ form.meeting-direction button { height: 36px; min-width: 110px; padding: 7px 12p
 .terminal-preference-row label { font-size: 13px; color: var(--text); }
 .terminal-preferences pre { padding: .75rem; border: 1px solid var(--line); border-radius: .375rem; overflow: auto; }
 .terminal-preferences-reset { justify-self: start; text-decoration: underline; }
+
+/* Agent attention is separate from the persistent workspace panes. */
+.sidebar-inbox { margin-bottom: 8px; flex-shrink: 0; }
+.sidebar-inbox button { position: relative; min-height: 30px; }
+.sidebar-inbox-count { color: var(--accent); margin-inline-start: auto; font-size: 10px; font-variant-numeric: tabular-nums; }
+.collapsed .sidebar-inbox button { justify-content: center; padding-inline: 0; }
+.collapsed .sidebar-inbox-count { position: absolute; right: 2px; top: 1px; padding-inline: 2px; background: var(--sidebar); border-radius: 3px; }
+.agent-inbox { background: var(--surface); color: var(--text); }
+.agent-inbox-content { padding: 18px; }
+.agent-inbox-section, .agent-inbox-empty { max-width: 750px; margin: 0 auto 18px; }
+.agent-inbox-section > header { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; font-size: 12px; }
+.agent-inbox-section > header > span { color: var(--muted); }
+.agent-inbox-section[data-activity="waiting"] > header > svg { color: var(--accent); }
+.agent-inbox-section[data-activity="error"] > header > svg { color: var(--danger); }
+.agent-inbox-section[data-activity="done"] > header > svg { color: var(--success); }
+.agent-inbox-section ul { list-style: none; border: 1px solid var(--line); border-radius: 6px; }
+.agent-inbox-section li + li { border-top: 1px solid var(--line); }
+.agent-inbox-entry { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; text-align: start; }
+.agent-inbox-entry:hover, .agent-inbox-entry:focus-visible { background: var(--selected); }
+.agent-inbox-entry:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.agent-inbox-entry strong, .agent-inbox-entry small { display: block; overflow-wrap: anywhere; }
+.agent-inbox-entry small, .agent-inbox-arrow, .agent-inbox-empty p { color: var(--muted); }
+.agent-inbox-arrow { margin-inline-start: auto; flex-shrink: 0; }
+.agent-inbox-empty { display: grid; align-content: start; justify-items: start; gap: 8px; }
+.agent-inbox h1, .agent-inbox h2 { color: var(--text); }

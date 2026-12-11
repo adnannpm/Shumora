@@ -1,6 +1,7 @@
 import { Button, Dialog, Portal } from '@chakra-ui/react'
 import { createPortal } from 'react-dom'
 import { PaneCopyMode } from './PaneCopyMode'
+import { savedOutputChanged } from './saved-terminal-output'
 import { PaneOutputSearch } from './PaneOutputSearch'
 import { getTerminalAppearance, subscribeTerminalAppearance } from './theme'
 import { useLanguage } from './Language'
@@ -12,7 +13,8 @@ import type { Session, SessionEvent } from '../../shared/types'
 export function TerminalPane({ session, visible, focused, zoomed = false, autoFocusBlocked = false, onFocus }: { session: Session; visible: boolean; focused: boolean; zoomed?: boolean; autoFocusBlocked?: boolean; onFocus: () => void }) {
   const { t } = useLanguage()
   const [replay, setReplay] = useState<{ id: string; generation: number; truncated: boolean }>()
-  const [scrollback, setScrollback] = useState<ScrollbackSnapshot>()
+  const [scrollback, setScrollback] = useState<ScrollbackSnapshot & { previous?: true }>()
+  const [previous, setPrevious] = useState<{ id: string; text: string }>()
   const [searchOpen, setSearchOpen] = useState(false)
   const [copyMode, setCopyMode] = useState<ScrollbackSnapshot>()
   const copyModeActive = useRef(false)
@@ -137,6 +139,21 @@ export function TerminalPane({ session, visible, focused, zoomed = false, autoFo
     return () => cancelAnimationFrame(frame)
   }, [visible, focused, zoomed])
   useEffect(() => { if (!visible) setScrollback(undefined) }, [visible])
+  useEffect(() => {
+    if (!visible || !window.workspace.previousTerminalOutput) { setPrevious(undefined); return }
+    let request = 0
+    const refresh = () => {
+      const latest = ++request
+      setPrevious(undefined)
+      setScrollback(value => value?.previous ? undefined : value)
+      void window.workspace.previousTerminalOutput?.(session.id).then(text => {
+        if (request === latest && text) setPrevious({ id: session.id, text })
+      }).catch(() => { /* Saved output must not block this terminal. */ })
+    }
+    refresh()
+    window.addEventListener(savedOutputChanged, refresh)
+    return () => { request++; window.removeEventListener(savedOutputChanged, refresh) }
+  }, [session.id, visible])
   const canOpenScrollback = replay?.id === session.id && replay.generation === session.generation
   useEffect(() => { if (!visible || !focused) setSearchOpen(false) }, [visible, focused])
   useEffect(() => {
@@ -145,7 +162,7 @@ export function TerminalPane({ session, visible, focused, zoomed = false, autoFo
       setCopyMode(undefined)
     }
   }, [visible, focused, autoFocusBlocked])
-  const snapshotOpen = !!scrollback && visible && canOpenScrollback
+  const snapshotOpen = !!scrollback && visible && (scrollback.previous || canOpenScrollback)
   const searchTerminal = canOpenScrollback && visible && focused && !snapshotOpen ? engineRef.current?.terminal : undefined
   function exitCopyMode(refocus = true) {
     copyModeActive.current = false
@@ -191,6 +208,12 @@ export function TerminalPane({ session, visible, focused, zoomed = false, autoFo
           aria-pressed={!!copyMode} aria-keyshortcuts="Control+Shift+Space Meta+Shift+Space"
           title={t('Terminal copy mode (Ctrl/Cmd + Shift + Space)')}
           onClick={() => copyMode ? exitCopyMode() : enterCopyMode()}>{t('Copy mode')}</button>}
+        {previous?.id === session.id && <button type="button" className="pane-scrollback-button" aria-haspopup="dialog" onClick={() => {
+          if (!focused) onFocus()
+          setSearchOpen(false)
+          exitCopyMode(false)
+          setScrollback({ text: previous.text, alternate: false, truncated: false, previous: true })
+        }}>{t('Previous output')}</button>}
         <button type="button" className="pane-scrollback-button" title={t('Open scrollback as text')} aria-haspopup="dialog" disabled={!canOpenScrollback} onClick={() => {
           if (!engineRef.current || !canOpenScrollback) return
           if (!focused) onFocus()
@@ -217,11 +240,11 @@ export function TerminalPane({ session, visible, focused, zoomed = false, autoFo
     initialFocusEl={() => snapshotField.current} restoreFocus={false} lazyMount unmountOnExit placement="center" size="xl">
     <Portal><Dialog.Backdrop /><Dialog.Positioner><Dialog.Content>
       <Dialog.Header>
-        <Dialog.Title>{t('Scrollback for {name}', { name: session.name })}</Dialog.Title>
+        <Dialog.Title>{t(scrollback?.previous ? 'Previous output for {name}' : 'Scrollback for {name}', { name: session.name })}</Dialog.Title>
       </Dialog.Header>
       <Dialog.Body>
         <Dialog.Description className="pane-scrollback-description">
-          {t('Read-only snapshot')}{scrollback?.alternate && ' · ' + t('Alternate screen only')}
+          {t(scrollback?.previous ? 'Previous run · Read-only text, separate from the live terminal' : 'Read-only snapshot')}{scrollback?.alternate && ' · ' + t('Alternate screen only')}
           {scrollback?.truncated && <span>{t('Some older output may be missing.')}</span>}
         </Dialog.Description>
         <textarea ref={snapshotField} className="pane-scrollback-text" aria-label={t('Scrollback text')} readOnly wrap="off"
