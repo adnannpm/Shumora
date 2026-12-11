@@ -29,6 +29,7 @@ arboard = { version = "3.7", default-features = false, optional = true }
 rfd = { version = "0.16", default-features = false, features = ["gtk3"], optional = true }
 
 [target.'cfg(windows)'.dependencies]
+dunce = "1"
 rusqlite = { version = "0.37", features = ["bundled"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]

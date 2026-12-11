@@ -3384,6 +3384,7 @@ dependencies = [
  "arboard",
  "base64 0.21.7",
  "dom_query 0.30.0",
+ "dunce",
  "portable-pty",
  "regex",
  "reqwest",

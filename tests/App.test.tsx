@@ -108,12 +108,16 @@ it('saves, reapplies and deletes named layouts from the terminal toolbar', async
   await screen.findByRole('tab', { name: 'Pi 1' })
 
   async function openPresets() {
-    fireEvent.click(screen.getByRole('button', { name: 'Layout presets' }))
-    return within(await screen.findByRole('dialog', { name: 'Layout presets' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Layout presets' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Layout presets' })
+    await flushAnimationFrames()
+    return within(dialog)
   }
   function savePreset(dialog: ReturnType<typeof within>, name: string) {
     fireEvent.change(dialog.getByRole('textbox', { name: 'Preset name' }), { target: { value: name } })
-    fireEvent.click(dialog.getByRole('button', { name: 'Save current layout' }))
+    const save = dialog.getByRole('button', { name: 'Save current layout' }) as HTMLButtonElement
+    expect(save.disabled).toBe(false)
+    fireEvent.submit(save.form!)
   }
 
   let dialog = await openPresets()
@@ -315,15 +319,15 @@ it('hides Search on manual collapse, then finds a terminal by title or folder af
   fireEvent.click(screen.getByRole('button', { name: 'Expand sidebar' }))
   expect(screen.getByRole('button', { name: 'All' })).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: 'Search terminals' }))
-  await screen.findByRole('dialog', { name: 'Search terminals' })
-  const search = screen.getByRole('searchbox', { name: 'Tab title or folder' })
+  const results = within(await screen.findByRole('dialog', { name: 'Search terminals' }))
+  const search = results.getByRole('searchbox', { name: 'Tab title or folder' })
   fireEvent.change(search, { target: { value: 'not a terminal' } })
   expect(screen.getByText('No matching terminals.')).toBeTruthy()
   fireEvent.change(search, { target: { value: 'PI 1' } })
-  expect(screen.getByRole('button', { name: /Pi 1/ })).toBeTruthy()
-  expect(screen.queryByRole('button', { name: /Pi 2/ })).toBeNull()
+  expect(results.getByRole('button', { name: /Pi 1/ })).toBeTruthy()
+  expect(results.queryByRole('button', { name: /Pi 2/ })).toBeNull()
   fireEvent.change(search, { target: { value: '/PROJECT' } })
-  expect(screen.getByRole('button', { name: /Pi 2.*project/ })).toBeTruthy()
+  expect(results.getByRole('button', { name: /Pi 2.*project/ })).toBeTruthy()
   fireEvent.keyDown(search, { key: 'Enter' })
   await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Search terminals' })).toBeNull())
   expect(screen.getByTestId('2').getAttribute('data-focused')).toBe('true')
@@ -400,12 +404,18 @@ it('manages profiles from the plus menu and only launches explicitly in the chos
   fireEvent.click(screen.getByRole('button', { name: 'Split right' }))
 
   async function openLauncher(name = 'New session options in group 2') {
-    fireEvent.click(screen.getByRole('button', { name }))
-    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('menu')))
+    const trigger = screen.getByRole('button', { name })
+    fireEvent.click(trigger)
+    return waitFor(() => {
+      const menu = document.getElementById(trigger.getAttribute('data-controls') ?? '')
+      expect(menu).not.toBeNull()
+      expect(document.activeElement).toBe(menu)
+      return within(menu!)
+    })
   }
   async function manageProfiles(name?: string) {
-    await openLauncher(name)
-    await selectMenuItem(screen.getByRole('menuitem', { name: 'Manage launcher profiles…' }))
+    const menu = await openLauncher(name)
+    await selectMenuItem(menu.getByRole('menuitem', { name: 'Manage launcher profiles…' }))
     await screen.findByRole('dialog', { name: 'Launcher profiles' })
   }
   await manageProfiles()
@@ -423,13 +433,13 @@ it('manages profiles from the plus menu and only launches explicitly in the chos
   }, undefined)
   expect(launcher.launch).not.toHaveBeenCalled()
   fireEvent.click(screen.getByRole('button', { name: 'Close' }))
-  await openLauncher()
-  const missing = await screen.findByRole('menuitem', { name: /Missing CLI/ })
+  const menu = await openLauncher()
+  const missing = await menu.findByRole('menuitem', { name: /Missing CLI/ })
   expect(missing.getAttribute('aria-disabled')).toBe('true')
   expect(missing.textContent).toContain('was not found or is not executable')
-  expect(screen.getByRole('menuitem', { name: 'CLI' })).toBeTruthy()
-  expect(screen.getByRole('menuitem', { name: 'OpenCode' })).toBeTruthy()
-  await selectMenuItem(screen.getByRole('menuitem', { name: /Local tool/ }))
+  expect(menu.getByRole('menuitem', { name: 'CLI' })).toBeTruthy()
+  expect(menu.getByRole('menuitem', { name: 'OpenCode' })).toBeTruthy()
+  await selectMenuItem(menu.getByRole('menuitem', { name: /Local tool/ }))
   const tab = await screen.findByRole('tab', { name: 'Local tool' })
   expect(workspace.creationFolder).toHaveBeenCalledExactlyOnceWith('2')
   expect(launcher.launch).toHaveBeenCalledExactlyOnceWith('custom', '/project/live directory')
@@ -515,7 +525,7 @@ it('switches directly between group launchers without a late dismissal closing t
 
   await waitFor(() => expect(second.getAttribute('aria-expanded')).toBe('true'))
   await waitFor(() => expect(first.getAttribute('aria-expanded')).toBe('false'))
-  expect(screen.getByRole('menu')).toBeTruthy()
+  await waitFor(() => expect(screen.getAllByRole('menu')).toHaveLength(1))
 })
 it('refreshes installation status on opening and supports keyboard dismissal with focus return', async () => {
   setup()
@@ -717,9 +727,12 @@ it('explicitly creates a split partner when only one tab exists', async () => {
 })
 it('opens only rename and duplicate on right click and renames the selected tab', async () => {
   const api = setup(2)
-  fireEvent.contextMenu(await screen.findByRole('tab', { name: 'Pi 1' }))
-  expect(screen.getByRole('tab', { name: 'Pi 1' }).getAttribute('aria-selected')).toBe('true')
-  expect(screen.getAllByRole('menuitem').map(item => item.textContent)).toEqual(['Rename', 'Duplicate'])
+  const tab = await screen.findByRole('tab', { name: 'Pi 1' })
+  await flushAnimationFrames()
+  fireEvent.contextMenu(tab)
+  expect(tab.getAttribute('aria-selected')).toBe('true')
+  const menu = within(await screen.findByRole('menu', { name: 'Pi 1' }))
+  expect(menu.getAllByRole('menuitem').map(item => item.textContent)).toEqual(['Rename', 'Duplicate'])
   fireEvent.click(screen.getByRole('menuitem', { name: 'Rename' }))
   expect(screen.queryByRole('menu')).toBeNull()
   const input = screen.getByRole('textbox', { name: 'Rename terminal' })
