@@ -247,7 +247,10 @@ jobs:
         with:
           name: release-windows-x64
           if-no-files-found: error
-          path: release/*.zip
+          path: |
+            release/*.zip
+            release/*-setup.exe
+            release/*-setup.exe.sig
   build-macos:
     needs: authorize
     strategy:
