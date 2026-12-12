@@ -75,6 +75,23 @@ it('bundles and signs the updater artifacts the in-app updater installs', () => 
   expect(publish).toContain('latest.json')
 })
 
+it('uploads every signed asset the release publish job verifies', () => {
+  const release = workflow('release')
+  const uploaded = (job: string) => [release.jobs[job].steps.at(-1).with.path].flat().join('\n')
+  // build-windows copies the signed NSIS installer next to the archive; without it in the
+  // upload pattern the publish job dies on `ls artifacts/*-setup.exe` after every build passed.
+  expect(uploaded('build-windows')).toContain('release/*.zip')
+  expect(uploaded('build-windows')).toContain('release/*-setup.exe')
+  expect(uploaded('build-windows')).toContain('release/*-setup.exe.sig')
+  expect(uploaded('build-linux')).toContain('release/*.AppImage')
+  expect(uploaded('build-linux')).toContain('release/*.AppImage.sig')
+  expect(uploaded('build-macos')).toContain('release/*.zip')
+  const publish = release.jobs.publish.steps.at(-1).run
+  for (const required of ['artifacts/*-setup.exe', 'artifacts/*amd64.AppImage', 'artifacts/*aarch64.AppImage']) {
+    expect(publish).toContain(required)
+  }
+})
+
 it('qualifies and packages the Apple silicon macOS preview', () => {
   const job = workflow('ci').jobs['macos-preview']
   expect(job['runs-on']).toBe('macos-15')
