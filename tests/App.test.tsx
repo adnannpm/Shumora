@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { Session, WorkspaceAPI } from '../src/shared/types'
 import type { LauncherProfile } from '../src/shared/launcher-profiles'
 vi.mock('../src/renderer/src/TerminalPane', () => ({ TerminalPane: ({ session, visible, focused, autoFocusBlocked, onFocus }: { session: Session; visible: boolean; focused: boolean; autoFocusBlocked: boolean; onFocus: () => void }) => <div data-testid={session.id} data-visible={visible} data-focused={focused && !autoFocusBlocked} onClick={onFocus}>{session.error}</div> }))
@@ -12,8 +12,6 @@ beforeEach(() => {
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
   vi.stubGlobal('localStorage', { getItem: () => 'true', setItem() {} })
 })
-// Menus mount asynchronously; a loaded CI runner can need more than the 1s default.
-configure({ asyncUtilTimeout: 5000 })
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 function setup(count = 1, approved = true, defaultAgent: Session['agent'] = 'pi') {
   let sessions: Session[] = Array.from({ length: count }, (_, i) => ({
@@ -376,9 +374,14 @@ it('opens a shell from the plus button even when the active tab was launched wit
 })
 
 async function openTabMenu(tab: HTMLElement) {
-  fireEvent.contextMenu(tab)
-  // The tab menu can mount a frame after the context menu event on a loaded runner.
-  return within(await screen.findByRole('menu'))
+  // A layout change committed with the opening click tears the menu down again, and on a
+  // loaded runner that lands between the context menu event and the frame it renders in.
+  // Re-dispatch until the menu survives instead of trusting a single event.
+  await waitFor(() => {
+    fireEvent.contextMenu(tab)
+    expect(screen.queryByRole('menu')).not.toBeNull()
+  })
+  return within(screen.getByRole('menu'))
 }
 
 function flushAnimationFrames() {
