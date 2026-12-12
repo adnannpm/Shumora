@@ -10,7 +10,7 @@
     "tauri:preview": "cargo run --locked --manifest-path src-tauri/Cargo.toml --features custom-protocol",
     "build": "npm run release:check && npm run typecheck && npm run tauri:build",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run --testTimeout=20000",
+    "test": "vitest run",
     "release:check": "node scripts/release-check.mjs",
     "release:prepare": "node scripts/release-prepare.mjs",
     "dist": "npm run release:check && npm run typecheck && npm run tauri:frontend && cargo build --locked --release --manifest-path src-tauri/Cargo.toml --features custom-protocol"
